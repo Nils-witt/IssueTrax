@@ -14,7 +14,7 @@ import DeleteIcon from '@mui/icons-material/DeleteOutlined';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isMultiModule, type IPv4Mode, type IPv6Mode, type ModuleKind, type NetworkInterfaceType, type NetworkRole, type PoE, poeModes, type SIPTransport, sipTransports, type WWANTechnology, wwanTechnologies } from '../api/types';
-import { fieldErrorText, fieldErrorTextUnder } from '../lib/errors';
+import { fieldErrorText, fieldErrorTextUnder, tooFewModuleKinds } from '../lib/errors';
 import { CatalogPicker } from './CatalogPicker';
 import { StorageItemPicker } from './StorageItemPicker';
 import type { InterfaceForm, IPForm, ModuleForm, PurchaseForm } from '../lib/moduleForm';
@@ -42,11 +42,12 @@ interface ModuleCardProps {
   /** Index in the submitted modules list, for field error paths. */
   index: number;
   onChange: (next: ModuleForm) => void;
-  onRemove: () => void;
+  /** Omitted when the module cannot be removed, e.g. because the item type requires it. */
+  onRemove?: () => void;
   error: unknown;
 }
 
-/** One module instance with its kind's editor, a primary toggle for multi modules and a remove button. */
+/** One module instance with its kind's editor, a primary toggle for multi modules and, if removable, a remove button. */
 export function ModuleCard({ value, index, onChange, onRemove, error }: ModuleCardProps) {
   const { t } = useTranslation();
   const path = `modules[${index}].${payloadField[value.kind]}`;
@@ -69,11 +70,13 @@ export function ModuleCard({ value, index, onChange, onRemove, error }: ModuleCa
               label={t('modules.primary')}
             />
           )}
-          <Tooltip title={t('modules.remove')}>
-            <IconButton size="small" aria-label={t('modules.removeNamed', { name: label })} onClick={onRemove}>
-              <DeleteIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
+          {onRemove && (
+            <Tooltip title={t('modules.remove')}>
+              <IconButton size="small" aria-label={t('modules.removeNamed', { name: label })} onClick={onRemove}>
+                <DeleteIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          )}
         </Stack>
         {moduleError && <Typography color="error">{moduleError}</Typography>}
         {fieldErrorText(t, error, `modules[${index}].primary`) && (
@@ -810,4 +813,16 @@ function ChipListInput({
       )}
     />
   );
+}
+
+/** Names the module kinds error says the item type needs more of, if any. */
+export function ModulesTooFew({ error }: { error: unknown }) {
+  const { t } = useTranslation();
+  const kinds = tooFewModuleKinds(error);
+  if (kinds.length === 0) return null;
+
+  // Kinds come from the server, so the typed key check is bypassed on purpose.
+  const names = kinds.map((k) => t(`modules.kinds.${k}` as 'modules.kinds.hardware'));
+
+  return <Typography color="error">{t('storageItems.modulesTooFew', { kinds: names.join(', ') })}</Typography>;
 }

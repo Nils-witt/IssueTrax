@@ -90,6 +90,9 @@ const (
 	FieldImmutable  = "immutable"
 	// FieldOutOfOrder marks a date before one that must come first.
 	FieldOutOfOrder = "out_of_order"
+	// FieldTooFew marks a module kind an item has fewer instances of than
+	// its type requires (field "modules.<kind>").
+	FieldTooFew = "too_few"
 )
 
 // Error is a classified domain error with a stable machine-readable code.

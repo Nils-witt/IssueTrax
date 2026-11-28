@@ -57,7 +57,8 @@ tags:
   - name: item-types
     description: |
       A tree of item types. Every storage item has a type. A type names the
-      modules (with a count) new items start with; children inherit their
+      modules (with a count) every item of the type must have at least that
+      often, and that new items start with; children inherit their
       ancestors' defaults (the deepest count wins, a single module is
       defaulted once) and the nearest asset tag prefix. Everyone may read
       types; only admins may change them (`admin_required`). Deleting a type
@@ -2174,7 +2175,7 @@ components:
             effectiveDefaults:
               type: array
               items: { $ref: "#/components/schemas/ModuleDefault" }
-              description: The defaults of the type merged with its ancestors' (the deepest count wins).
+              description: The defaults of the type merged with its ancestors' (the deepest count wins). Items of the type must have at least these modules.
             effectiveTagPrefix: { type: string, description: The prefix proposed asset tags start with. }
 
     ItemTypePage:
@@ -2502,7 +2503,10 @@ components:
       type: object
       required: [assetTag, name, storageId, typeId, usable]
       additionalProperties: false
-      description: Dates that are set must be in order (order ≤ commissioning ≤ decommissioning); violations are `out_of_order`.
+      description: |
+        Dates that are set must be in order (order ≤ commissioning ≤ decommissioning); violations are `out_of_order`.
+        `modules` must contain each of the type's `effectiveDefaults` at least `count` times; a kind with too few
+        instances fails with field `modules.<kind>` (e.g. `modules.network_interface`) and code `too_few`.
       properties:
         assetTag: { type: string, minLength: 1, maxLength: 50, pattern: "^[A-Za-z0-9._/-]+$", description: Usually the proposal of `next-asset-tag`. }
         name: { type: string, minLength: 1, maxLength: 100 }

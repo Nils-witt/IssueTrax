@@ -90,9 +90,8 @@ export function StorageItemDetails({ id, onMove, onSelectStorage }: DetailsProps
     );
 
   const present = new Set([...item.modules.map((m) => m.kind), ...drafts.map((d) => d.kind)]);
-  const addModules = (kinds: ModuleKind[]) => setDrafts((all) => [...all, ...kinds.map((kind) => ({ key: nextDraftKey++, kind }))]);
   const addModule = (kind: ModuleKind) => {
-    addModules([kind]);
+    setDrafts((all) => [...all, { key: nextDraftKey++, kind }]);
     setMenu(null);
   };
   const dropDraft = (key: number) => setDrafts((all) => all.filter((d) => d.key !== key));
@@ -137,7 +136,7 @@ export function StorageItemDetails({ id, onMove, onSelectStorage }: DetailsProps
           <Stack spacing={3} sx={{ minWidth: 0 }}>
             <Section title={t('storageItems.general')} action={editButton('general', t('storageItems.general'))}>
               {isEditing('general') ? (
-                <GeneralEditor item={item} onDone={() => toggle('general', false)} onAddModules={addModules} />
+                <GeneralEditor item={item} onDone={() => toggle('general', false)} />
               ) : (
                 <>
                   {item.description && <Typography sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{item.description}</Typography>}

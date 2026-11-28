@@ -102,6 +102,10 @@ func (s *StorageItemService) Create(
 			return err
 		}
 
+		if err := checkRequiredModules(item, nil, chain); err != nil {
+			return err
+		}
+
 		prefix := domain.EffectiveTagPrefix(chain, s.opts.assetTagPrefix)
 
 		proposed, n, err := proposeAssetTag(ctx, s.repos, prefix)
@@ -160,7 +164,18 @@ func (s *StorageItemService) Update(
 			modules = *in.Modules
 		}
 
-		if _, err := s.checkRefs(ctx, item, &before, modules); err != nil {
+		chain, err := s.checkRefs(ctx, item, &before, modules)
+		if err != nil {
+			return err
+		}
+
+		if chain == nil {
+			if chain, err = s.repos.ItemTypes.Chain(ctx, item.TypeID); err != nil {
+				return fmt.Errorf("get item type chain %s: %w", item.TypeID, err)
+			}
+		}
+
+		if err := checkRequiredModules(item, &before, chain); err != nil {
 			return err
 		}
 
@@ -281,6 +296,48 @@ func (s *StorageItemService) checkRefs(
 	}
 
 	return chain, nil
+}
+
+// checkRequiredModules fails with a validation error (field
+// "modules.<kind>": too_few) when item has fewer modules of a kind than
+// its type, whose chain is given, requires. For an update that keeps the
+// type (before set, same type) a kind only fails when the update also
+// lowers its count, so items that predate a requirement stay editable and
+// can be filled up one module at a time.
+func checkRequiredModules(item domain.StorageItem, before *domain.StorageItem, chain []domain.ItemType) error {
+	missing := domain.MissingModules(domain.EffectiveDefaults(chain), item.Modules)
+	if len(missing) == 0 {
+		return nil
+	}
+
+	lenient := before != nil && before.TypeID == item.TypeID
+	fields := map[string]string{}
+
+	for _, m := range missing {
+		if lenient && countModules(item.Modules, m.Module) >= countModules(before.Modules, m.Module) {
+			continue
+		}
+
+		fields["modules."+string(m.Module)] = domain.FieldTooFew
+	}
+
+	if len(fields) == 0 {
+		return nil
+	}
+
+	return domain.NewValidationError(fields)
+}
+
+func countModules(modules []domain.Module, kind domain.ModuleKind) int {
+	n := 0
+
+	for _, m := range modules {
+		if m.Kind == kind {
+			n++
+		}
+	}
+
+	return n
 }
 
 // checkResponsible fails with domain.ErrStorageItemResponsibleInvalid

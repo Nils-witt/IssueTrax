@@ -205,3 +205,22 @@ func TestEffectiveDefaultsAndPrefix(t *testing.T) {
 		t.Fatalf("FormatAssetTag long = %q", got)
 	}
 }
+
+func TestMissingModules(t *testing.T) {
+	t.Parallel()
+
+	required := []domain.ModuleDefault{{Module: domain.ModuleHardware, Count: 1}, {Module: domain.ModuleNetworkInterface, Count: 3}}
+	modules := []domain.Module{{Kind: domain.ModuleNetworkInterface}, {Kind: domain.ModulePurchase}}
+
+	got := domain.MissingModules(required, modules)
+	want := []domain.ModuleDefault{{Module: domain.ModuleHardware, Count: 1}, {Module: domain.ModuleNetworkInterface, Count: 2}}
+
+	if !slices.Equal(got, want) {
+		t.Fatalf("MissingModules() = %v, want %v", got, want)
+	}
+
+	modules = append(modules, domain.Module{Kind: domain.ModuleHardware}, domain.Module{Kind: domain.ModuleNetworkInterface}, domain.Module{Kind: domain.ModuleNetworkInterface})
+	if got := domain.MissingModules(required, modules); len(got) != 0 {
+		t.Fatalf("MissingModules() = %v, want none", got)
+	}
+}

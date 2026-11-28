@@ -731,7 +731,6 @@ function ItemList({
   onSelect,
 }: {
   query: ItemQuery;
-  showStorage: boolean;
   emptyText: string;
   onSelect: (id: string) => void;
 }) {

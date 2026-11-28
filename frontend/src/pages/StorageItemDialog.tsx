@@ -29,7 +29,7 @@ import {
 } from '../api/types';
 import { ErrorMessage } from '../components/ErrorMessage';
 import { ItemTypePicker } from '../components/ItemTypePicker';
-import { ModuleCard } from '../components/ModuleEditors';
+import { ModuleCard, ModulesTooFew } from '../components/ModuleEditors';
 import { dateInput, moduleForm, moduleInput, type ModuleForm } from '../lib/moduleForm';
 import { fieldErrorText } from '../lib/errors';
 
@@ -161,6 +161,12 @@ export function StorageItemDialog({
 
   const people = (users.data ?? []).filter((u) => !u.serviceAccount);
   const present = new Set(modules.map((m) => m.kind));
+  // The type requires its effective defaults, so they cannot be removed below their count.
+  const required = view && view.id === type?.id ? view.effectiveDefaults : [];
+  const removable = (kind: ModuleKind) => {
+    const want = required.find((d) => d.module === kind);
+    return !want || modules.filter((m) => m.kind === kind).length > (isMultiModule(kind) ? want.count : 1);
+  };
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md" slotProps={{ paper: { component: 'form', onSubmit: submit } }}>
@@ -251,10 +257,11 @@ export function StorageItemDialog({
                 value={m}
                 index={index}
                 onChange={changeModule}
-                onRemove={() => removeModule(m.key)}
+                onRemove={removable(m.kind) ? () => removeModule(m.key) : undefined}
                 error={err}
               />
             ))}
+            <ModulesTooFew error={err} />
           </Stack>
 
           <ErrorMessage error={err && !anyFieldError ? err : null} />

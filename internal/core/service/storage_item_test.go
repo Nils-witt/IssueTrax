@@ -432,3 +432,149 @@ func TestStorageItemService_ListAndSearch(t *testing.T) {
 	_, err = f.items.ListInStorage(t.Context(), domain.StorageID(uuid.New()), port.StorageItemFilter{}, firstPage(t, 0))
 	wantCode(t, err, domain.CodeStorageNotFound)
 }
+
+// requiredModulesFixture has a storage, a type Device requiring hardware,
+// its subtype Switch requiring two interfaces and a type Chair without
+// requirements.
+type requiredModulesFixture struct {
+	*fixture
+
+	shelf             domain.StorageListItem
+	device, sw, chair port.ItemTypeView
+}
+
+func newRequiredModulesFixture(t *testing.T) requiredModulesFixture {
+	t.Helper()
+
+	f := requiredModulesFixture{fixture: newFixture(t)}
+	f.shelf = f.addStorage(t, nil, "Shelf")
+	f.device = f.addType(t, nil, port.CreateItemTypeInput{Name: "Device", Defaults: []domain.ModuleDefault{
+		{Module: domain.ModuleHardware, Count: 1},
+	}})
+	f.sw = f.addType(t, &f.device, port.CreateItemTypeInput{Name: "Switch", Defaults: []domain.ModuleDefault{
+		{Module: domain.ModuleNetworkInterface, Count: 2},
+	}})
+	f.chair = f.addType(t, nil, port.CreateItemTypeInput{Name: "Chair"})
+
+	return f
+}
+
+func (f requiredModulesFixture) create(t *testing.T, typ port.ItemTypeView, modules ...domain.ModuleParams) (port.StorageItemView, error) {
+	t.Helper()
+
+	tag, err := f.itemTypes.NextAssetTag(t.Context(), typ.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return f.items.Create(t.Context(), testActor, port.CreateStorageItemInput{
+		AssetTag: tag, Name: "Item", StorageID: f.shelf.ID, TypeID: typ.ID, Usable: new(true), Modules: modules,
+	})
+}
+
+func (f requiredModulesFixture) setDefaults(t *testing.T, typ port.ItemTypeView, defaults ...domain.ModuleDefault) {
+	t.Helper()
+
+	if _, err := f.itemTypes.Update(t.Context(), f.admin(t), typ.ID, port.UpdateItemTypeInput{Defaults: &defaults}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func hwModule() domain.ModuleParams {
+	return domain.ModuleParams{Kind: domain.ModuleHardware, Hardware: &domain.HardwareParams{SerialNumber: "X1"}}
+}
+
+func ethModule(name string) domain.ModuleParams {
+	return domain.ModuleParams{Kind: domain.ModuleNetworkInterface, NetworkInterface: ethParams(name)}
+}
+
+// storedParams returns item's modules as sent back on update.
+func storedParams(item port.StorageItemView) []domain.ModuleParams {
+	out := make([]domain.ModuleParams, 0, len(item.Modules))
+
+	for _, m := range item.Modules {
+		p := domain.ModuleParams{ID: &m.ID, Kind: m.Kind}
+
+		switch {
+		case m.Hardware != nil:
+			p.Hardware = &domain.HardwareParams{SerialNumber: m.Hardware.SerialNumber}
+		case m.NetworkInterface != nil:
+			p.NetworkInterface = ethParams(m.NetworkInterface.Name)
+		}
+
+		out = append(out, p)
+	}
+
+	return out
+}
+
+func TestStorageItemService_RequiredModules(t *testing.T) {
+	t.Parallel()
+
+	f := newRequiredModulesFixture(t)
+
+	// Inherited and own requirements both count; multi modules need the count.
+	_, err := f.create(t, f.sw, hwModule(), ethModule("eth0"))
+	wantField(t, err, "modules.network_interface", domain.FieldTooFew)
+
+	_, err = f.create(t, f.sw, ethModule("eth0"), ethModule("eth1"))
+	wantField(t, err, "modules.hardware", domain.FieldTooFew)
+
+	item, err := f.create(t, f.sw, hwModule(), ethModule("eth0"), ethModule("eth1"), ethModule("eth2"))
+	if err != nil {
+		t.Fatalf("create complete item: %v", err)
+	}
+
+	// Removing a required module fails; keeping enough succeeds.
+	modules := storedParams(item)[1:] // without the hardware module, sorted first
+	_, err = f.items.Update(t.Context(), testActor, item.ID, port.UpdateStorageItemInput{Modules: &modules})
+	wantField(t, err, "modules.hardware", domain.FieldTooFew)
+
+	modules = storedParams(item)[:3]
+	if _, err := f.items.Update(t.Context(), testActor, item.ID, port.UpdateStorageItemInput{Modules: &modules}); err != nil {
+		t.Fatalf("drop the extra interface: %v", err)
+	}
+
+	// Retyping to a type whose requirements the item misses fails.
+	plain, err := f.create(t, f.chair)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = f.items.Update(t.Context(), testActor, plain.ID, port.UpdateStorageItemInput{TypeID: &f.device.ID})
+	wantField(t, err, "modules.hardware", domain.FieldTooFew)
+
+	if _, err := f.items.Update(t.Context(), testActor, plain.ID, port.UpdateStorageItemInput{
+		TypeID: &f.device.ID, Modules: &[]domain.ModuleParams{hwModule()},
+	}); err != nil {
+		t.Fatalf("retype with the required module: %v", err)
+	}
+}
+
+// An item that predates a requirement stays editable and can be filled up
+// step by step, but cannot lose more of the module.
+func TestStorageItemService_RequiredModulesAddedLater(t *testing.T) {
+	t.Parallel()
+
+	f := newRequiredModulesFixture(t)
+
+	item, err := f.create(t, f.chair, ethModule("eth0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.setDefaults(t, f.chair, domain.ModuleDefault{Module: domain.ModuleNetworkInterface, Count: 3})
+
+	if _, err := f.items.Update(t.Context(), testActor, item.ID, port.UpdateStorageItemInput{Name: new("Renamed")}); err != nil {
+		t.Fatalf("edit an item that predates the requirement: %v", err)
+	}
+
+	none := []domain.ModuleParams{}
+	_, err = f.items.Update(t.Context(), testActor, item.ID, port.UpdateStorageItemInput{Modules: &none})
+	wantField(t, err, "modules.network_interface", domain.FieldTooFew)
+
+	more := []domain.ModuleParams{ethModule("eth0"), ethModule("eth1")}
+	if _, err := f.items.Update(t.Context(), testActor, item.ID, port.UpdateStorageItemInput{Modules: &more}); err != nil {
+		t.Fatalf("fill up an item that predates the requirement: %v", err)
+	}
+}

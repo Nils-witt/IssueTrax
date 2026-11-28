@@ -16,7 +16,7 @@ import { useItemType, useUpdateStorageItem, useUsers } from '../api/hooks';
 import { isMultiModule, type ItemTypeRef, type ModuleDefault, type ModuleInput, type ModuleKind, type StorageItem, type UpdateStorageItemInput, type User } from '../api/types';
 import { ErrorMessage } from '../components/ErrorMessage';
 import { ItemTypePicker } from '../components/ItemTypePicker';
-import { ModuleCard } from '../components/ModuleEditors';
+import { ModuleCard, ModulesTooFew } from '../components/ModuleEditors';
 import { fieldErrorText } from '../lib/errors';
 import { dateInput, moduleForm, moduleInput, type ModuleForm } from '../lib/moduleForm';
 
@@ -26,7 +26,7 @@ const dateValue = (at: string | null) => (at ? at.slice(0, 10) : '');
 /** The item's stored modules as sent back to the API, unchanged. */
 const storedModules = (item: StorageItem): ModuleInput[] => item.modules.map((m) => moduleInput(moduleForm(m)));
 
-/** The kinds the defaults ask for that the item does not have enough of, one entry per missing instance. */
+/** The kinds the type requires that the item does not have enough of, one entry per missing instance. */
 function missingKinds(defaults: ModuleDefault[], item: StorageItem): ModuleKind[] {
   return defaults.flatMap((d) => {
     const have = item.modules.filter((m) => m.kind === d.module).length;
@@ -64,6 +64,7 @@ function SectionForm({
   return (
     <Stack component="form" spacing={2} onSubmit={submit} onKeyDown={(e) => e.key === 'Escape' && onCancel()}>
       {children}
+      <ModulesTooFew error={err} />
       <ErrorMessage error={err && !anyFieldError ? err : null} />
       {anyFieldError && <Typography color="error">{t('errors.validation_failed')}</Typography>}
       <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
@@ -101,10 +102,11 @@ function useSave(item: StorageItem, onDone: () => void) {
 }
 
 /**
- * Name, description, type, usability and the person responsible. After a type
- * change, onAddModules gets the kinds the new type starts with that the item lacks.
+ * Name, description, type, usability and the person responsible. A new type
+ * that requires modules the item lacks adds them as cards to fill in; they
+ * are saved together with the type.
  */
-export function GeneralEditor({ item, onDone, onAddModules }: EditorProps & { onAddModules: (kinds: ModuleKind[]) => void }) {
+export function GeneralEditor({ item, onDone }: EditorProps) {
   const { t } = useTranslation();
   const { update, save } = useSave(item, onDone);
   const users = useUsers();
@@ -115,11 +117,20 @@ export function GeneralEditor({ item, onDone, onAddModules }: EditorProps & { on
   const [usable, setUsable] = useState(item.usable);
   const [responsible, setResponsible] = useState<User | null>(item.personResponsible);
 
-  // A changed type offers the modules it starts with that the item lacks.
+  // A changed type requires the modules it lacks; they are filled in here.
   const typeChanged = !!type && type.id !== item.type.id;
   const typeView = useItemType(typeChanged ? type.id : null);
-  const added = typeChanged && typeView.data?.id === type.id ? missingKinds(typeView.data.effectiveDefaults, item) : [];
   const typeReady = !typeChanged || typeView.data?.id === type.id;
+  const [added, setAdded] = useState<ModuleForm[]>([]);
+  // The type whose missing modules were added; adjusting state while rendering runs once per pick.
+  const [addedFor, setAddedFor] = useState<string>(item.type.id);
+  const pickedId = typeChanged && typeReady ? type.id : item.type.id;
+  if (pickedId !== addedFor) {
+    setAddedFor(pickedId);
+    setAdded(typeChanged && typeView.data ? missingKinds(typeView.data.effectiveDefaults, item).map((k) => moduleForm(k)) : []);
+  }
+
+  const changeAdded = (next: ModuleForm) => setAdded((all) => all.map((m) => (m.key === next.key ? next : m)));
 
   const fieldError = (field: string) => fieldErrorText(t, update.error, field);
   const people = (users.data ?? []).filter((u) => !u.serviceAccount);
@@ -127,7 +138,8 @@ export function GeneralEditor({ item, onDone, onAddModules }: EditorProps & { on
   const submit = () => {
     if (!type) return;
 
-    save({ name, description, typeId: type.id, usable, personResponsibleId: responsible?.id ?? null }, () => added.length > 0 && onAddModules(added));
+    const modules = added.length > 0 ? { modules: [...storedModules(item), ...added.map(moduleInput)] } : {};
+    save({ name, description, typeId: type.id, usable, personResponsibleId: responsible?.id ?? null, ...modules });
   };
 
   return (
@@ -188,7 +200,12 @@ export function GeneralEditor({ item, onDone, onAddModules }: EditorProps & { on
         </Grid>
       </Grid>
       {added.length > 0 && (
-        <Alert severity="info">{t('storageItems.typeAddsModules', { kinds: added.map((k) => t(`modules.kinds.${k}`)).join(', ') })}</Alert>
+        <>
+          <Alert severity="info">{t('storageItems.typeAddsModules', { kinds: added.map((m) => t(`modules.kinds.${m.kind}`)).join(', ') })}</Alert>
+          {added.map((m, i) => (
+            <ModuleCard key={m.key} value={m} index={item.modules.length + i} onChange={changeAdded} error={update.error} />
+          ))}
+        </>
       )}
     </SectionForm>
   );
@@ -258,6 +275,7 @@ export function LifecycleEditor({ item, onDone }: EditorProps) {
  */
 export function ModuleEditor({ item, moduleId, kind, onDone }: EditorProps & { moduleId?: string; kind?: ModuleKind }) {
   const { update, save } = useSave(item, onDone);
+  const typeView = useItemType(item.type.id);
   const [value, setValue] = useState<ModuleForm>(() => {
     const stored = item.modules.find((m) => m.id === moduleId);
     return moduleForm(stored ?? kind ?? 'hardware');
@@ -284,9 +302,14 @@ export function ModuleEditor({ item, moduleId, kind, onDone }: EditorProps & { m
     save({ modules: storedModules(item).filter((_, i) => i !== storedIndex) });
   };
 
+  // A stored module the type requires cannot be removed below the required count.
+  const required = typeView.data?.effectiveDefaults.find((d) => d.module === value.kind);
+  const have = item.modules.filter((m) => m.kind === value.kind).length;
+  const removable = storedIndex < 0 || (!!typeView.data && (!required || have > (isMultiModule(value.kind) ? required.count : 1)));
+
   return (
     <SectionForm update={update} onSubmit={submit} onCancel={onDone}>
-      <ModuleCard value={value} index={index} onChange={setValue} onRemove={remove} error={update.error} />
+      <ModuleCard value={value} index={index} onChange={setValue} onRemove={removable ? remove : undefined} error={update.error} />
     </SectionForm>
   );
 }

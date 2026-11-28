@@ -29,8 +29,9 @@ func (id ItemTypeID) String() string { return uuid.UUID(id).String() }
 
 // ItemType classifies storage items. Types form a tree through their
 // optional parent; names are unique among live siblings, ignoring case.
-// A type names the modules new items of the type start with; children
-// inherit their ancestors' defaults and the nearest asset tag prefix.
+// A type names the modules every item of the type must have (and new items
+// start with); children inherit their ancestors' defaults and the nearest
+// asset tag prefix.
 // Deleting a type only marks it deleted: its items and children keep it,
 // but it can no longer be picked for items or as a parent.
 type ItemType struct {
@@ -50,8 +51,9 @@ type ItemType struct {
 	DeletedAt *time.Time
 }
 
-// ModuleDefault is a module new items of a type start with, Count times.
-// Count is always 1 for single modules.
+// ModuleDefault is a module every item of a type must have at least Count
+// times; new items start with exactly Count. Count is always 1 for single
+// modules.
 type ModuleDefault struct {
 	Module ModuleKind
 	Count  int
@@ -214,6 +216,27 @@ func EffectiveDefaults(chain []ItemType) []ModuleDefault {
 			}
 
 			out = append(out, ModuleDefault{Module: kind, Count: n})
+		}
+	}
+
+	return out
+}
+
+// MissingModules compares modules with required, a type's effective
+// defaults, and returns for each required kind that modules has too few of
+// how many instances are missing, in display order. It is empty when
+// modules meets every requirement.
+func MissingModules(required []ModuleDefault, modules []Module) []ModuleDefault {
+	have := map[ModuleKind]int{}
+	for _, m := range modules {
+		have[m.Kind]++
+	}
+
+	var out []ModuleDefault
+
+	for _, d := range required {
+		if n := d.Count - have[d.Module]; n > 0 {
+			out = append(out, ModuleDefault{Module: d.Module, Count: n})
 		}
 	}
 

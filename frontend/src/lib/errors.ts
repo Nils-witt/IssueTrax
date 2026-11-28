@@ -39,3 +39,12 @@ export function fieldErrorTextUnder(t: TFunction, err: unknown, field: string): 
 
   return key ? fieldErrorText(t, err, key) : undefined;
 }
+
+/** The module kinds a validation error says the item has too few of ("modules.<kind>" fields). */
+export function tooFewModuleKinds(err: unknown): string[] {
+  if (!(err instanceof ApiError)) return [];
+
+  return Object.entries(err.fields)
+    .filter(([field, code]) => field.startsWith('modules.') && code === 'too_few')
+    .map(([field]) => field.slice('modules.'.length));
+}
