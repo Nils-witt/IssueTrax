@@ -6,6 +6,7 @@ export const de: Messages = {
     signOut: 'Abmelden',
     apiDocs: 'API',
     language: 'Sprache',
+    menu: 'Menü',
     loading: 'Lädt…',
     loadMore: 'Mehr laden',
     save: 'Speichern',

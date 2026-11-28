@@ -6,6 +6,7 @@ export const en = {
     signOut: 'Sign out',
     apiDocs: 'API',
     language: 'Language',
+    menu: 'Menu',
     loading: 'Loading…',
     loadMore: 'Load more',
     save: 'Save',
