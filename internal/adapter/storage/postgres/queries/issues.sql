@@ -1,20 +1,20 @@
 -- name: CreateIssue :exec
-INSERT INTO issues (id, project_id, number, title, description, status, created_by, created_at, updated_at)
-VALUES (@id, @project_id, @number, @title, @description, @status, @created_by, @created_at, @updated_at);
+INSERT INTO issues (id, project_id, number, title, description, status, priority, created_by, created_at, updated_at)
+VALUES (@id, @project_id, @number, @title, @description, @status, @priority, @created_by, @created_at, @updated_at);
 
 -- name: UpdateIssue :execrows
 UPDATE issues
-SET title = @title, description = @description, status = @status, updated_at = @updated_at
+SET title = @title, description = @description, status = @status, priority = @priority, updated_at = @updated_at
 WHERE id = @id;
 
 -- name: GetIssue :one
-SELECT id, project_id, number, title, description, status, created_by, created_at, updated_at
+SELECT id, project_id, number, title, description, status, created_by, created_at, updated_at, priority
 FROM issues
 WHERE project_id = @project_id AND number = @number;
 
 -- name: GetIssueForUpdate :one
 -- Locks the row so concurrent updates of one issue apply one after another.
-SELECT id, project_id, number, title, description, status, created_by, created_at, updated_at
+SELECT id, project_id, number, title, description, status, created_by, created_at, updated_at, priority
 FROM issues
 WHERE project_id = @project_id AND number = @number
 FOR UPDATE;
@@ -22,13 +22,15 @@ FOR UPDATE;
 -- The filter predicate below is shared verbatim by ListIssues and
 -- CountIssues; keep them in sync. Match modes: an issue matches "all" when
 -- it carries every requested tag/assignee/storage item, "any" when it carries one.
+-- An empty @priorities matches every priority.
 -- @pattern is a pre-escaped ILIKE pattern ('%term%'), empty for no search.
 
 -- name: ListIssues :many
-SELECT i.id, i.project_id, i.number, i.title, i.description, i.status, i.created_by, i.created_at, i.updated_at
+SELECT i.id, i.project_id, i.number, i.title, i.description, i.status, i.created_by, i.created_at, i.updated_at, i.priority
 FROM issues i
 WHERE i.project_id = @project_id
   AND i.status = ANY (@statuses::issue_status[])
+  AND (cardinality(@priorities::issue_priority[]) = 0 OR i.priority = ANY (@priorities::issue_priority[]))
   AND (cardinality(@tag_ids::uuid[]) = 0 OR (
         SELECT CASE WHEN @tags_all::boolean THEN count(*) = cardinality(@tag_ids::uuid[]) ELSE count(*) > 0 END
         FROM issue_tags it WHERE it.issue_id = i.id AND it.tag_id = ANY (@tag_ids::uuid[])))
@@ -48,6 +50,7 @@ SELECT count(*)
 FROM issues i
 WHERE i.project_id = @project_id
   AND i.status = ANY (@statuses::issue_status[])
+  AND (cardinality(@priorities::issue_priority[]) = 0 OR i.priority = ANY (@priorities::issue_priority[]))
   AND (cardinality(@tag_ids::uuid[]) = 0 OR (
         SELECT CASE WHEN @tags_all::boolean THEN count(*) = cardinality(@tag_ids::uuid[]) ELSE count(*) > 0 END
         FROM issue_tags it WHERE it.issue_id = i.id AND it.tag_id = ANY (@tag_ids::uuid[])))
@@ -91,7 +94,7 @@ SELECT @issue_id, unnest(@storage_item_ids::uuid[]);
 
 -- name: ListIssuesByStorageItem :many
 -- Issues of every project and status linking @storage_item_id, newest first.
-SELECT i.id, i.project_id, i.number, i.title, i.description, i.status, i.created_by, i.created_at, i.updated_at
+SELECT i.id, i.project_id, i.number, i.title, i.description, i.status, i.created_by, i.created_at, i.updated_at, i.priority
 FROM issues i
 JOIN issue_storage_items isi ON isi.issue_id = i.id
 WHERE isi.storage_item_id = @storage_item_id

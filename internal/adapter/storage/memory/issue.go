@@ -149,6 +149,10 @@ func matches(i domain.Issue, f port.IssueFilter) bool {
 		return false
 	}
 
+	if len(f.Priorities) > 0 && !slices.Contains(f.Priorities, i.Priority) {
+		return false
+	}
+
 	if !matchSet(i.Tags, f.TagIDs, f.TagMode) || !matchSet(i.Assignees, f.AssigneeIDs, f.AssigneeMode) ||
 		!matchSet(i.StorageItems, f.StorageItemIDs, f.StorageItemMode) {
 		return false

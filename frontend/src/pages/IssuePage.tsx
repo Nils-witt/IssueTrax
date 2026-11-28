@@ -15,7 +15,7 @@ import InventoryIcon from '@mui/icons-material/Inventory2Outlined';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useIssue, useTags, useUpdateIssue, useUsers } from '../api/hooks';
-import { issueStatuses, type Issue, type IssueStatus } from '../api/types';
+import { issuePriorities, issueStatuses, type Issue, type IssuePriority, type IssueStatus } from '../api/types';
 import { useParam } from '../app/params';
 import { ProjectNav } from '../app/ProjectNav';
 import { AttachmentSection } from '../components/AttachmentSection';
@@ -115,6 +115,23 @@ function IssueDetail({ issue }: { issue: Issue }) {
             {issueStatuses.map((s) => (
               <MenuItem key={s} value={s}>
                 {t(`status.${s}`)}
+              </MenuItem>
+            ))}
+          </TextField>
+
+          <TextField
+            select
+            size="small"
+            label={t('issues.priority')}
+            value={issue.priority}
+            disabled={archived || update.isPending}
+            error={!!fieldError('priority')}
+            helperText={fieldError('priority')}
+            onChange={(e) => update.mutate({ priority: e.target.value as IssuePriority })}
+          >
+            {issuePriorities.map((p) => (
+              <MenuItem key={p} value={p}>
+                {t(`priority.${p}`)}
               </MenuItem>
             ))}
           </TextField>

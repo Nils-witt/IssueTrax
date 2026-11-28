@@ -23,6 +23,8 @@ const (
 type IssueFilter struct {
 	// Statuses to include. Empty means every status except archived.
 	Statuses []domain.IssueStatus
+	// Priorities to include. Empty means every priority.
+	Priorities []domain.IssuePriority
 	// TagIDs restricts by tag; TagMode says whether an issue needs all or any of them.
 	TagIDs  []domain.TagID
 	TagMode MatchMode
@@ -42,6 +44,8 @@ type CreateIssueInput struct {
 	Description string
 	// Status defaults to open when empty.
 	Status domain.IssueStatus
+	// Priority defaults to none when empty.
+	Priority domain.IssuePriority
 	// Tags are names; unknown names are created in the project.
 	Tags      []string
 	Assignees []domain.UserID
@@ -57,6 +61,7 @@ type UpdateIssueInput struct {
 	Title        *string
 	Description  *string
 	Status       *domain.IssueStatus
+	Priority     *domain.IssuePriority
 	Tags         *[]string
 	Assignees    *[]domain.UserID
 	StorageItems *[]domain.StorageItemID
@@ -88,7 +93,7 @@ type IssueService interface {
 // IssueRepository is the driven port for persisting issues.
 //
 // Get returns domain.ErrIssueNotFound. List receives a fully defaulted
-// filter (explicit statuses, explicit match modes) and orders by number
+// filter (explicit statuses, explicit match modes; empty priorities match all) and orders by number
 // descending. ListByStorageItem spans all projects and statuses and orders
 // by creation time descending, then ID.
 type IssueRepository interface {

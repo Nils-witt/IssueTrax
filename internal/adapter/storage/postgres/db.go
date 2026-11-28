@@ -78,7 +78,7 @@ func Open(ctx context.Context, databaseURL string) (*DB, error) {
 	}
 
 	cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
-		types, err := conn.LoadTypes(ctx, []string{"issue_status", "_issue_status"})
+		types, err := conn.LoadTypes(ctx, []string{"issue_status", "_issue_status", "issue_priority", "_issue_priority"})
 		if err != nil {
 			return fmt.Errorf("load custom types (is the schema migrated?): %w", err)
 		}

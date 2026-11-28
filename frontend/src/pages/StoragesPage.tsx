@@ -154,16 +154,10 @@ export function StoragesPage() {
   return (
     <Stack spacing={2}>
       <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-        <Typography variant="h4" component="h1" sx={{ flexGrow: 1 }}>
-          {t('storages.title')}
-        </Typography>
         <Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialog({ kind: 'create', parent: null })}>
           {t('storages.newRoot')}
         </Button>
       </Stack>
-      <Typography color="text.secondary" sx={{ maxWidth: '50rem' }}>
-        {t('storages.intro')}
-      </Typography>
 
       <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, gap: 3, alignItems: { md: 'flex-start' } }}>
         <Paper
@@ -592,8 +586,7 @@ function StorageOverview({
 }) {
   const { t } = useTranslation();
   const storage = useStorage(storageId);
-  const [recursive, setRecursive] = useState(false);
-  const items = useStorageItems(storageId, { ...filter, recursive });
+  const items = useStorageItems(storageId, { ...filter });
 
   if (storage.isPending) return <Loading />;
   if (storage.isError) return <ErrorMessage error={storage.error} />;
@@ -608,10 +601,6 @@ function StorageOverview({
             <Typography variant="h5" component="h2" sx={{ overflowWrap: 'anywhere' }}>
               {st.name}
             </Typography>
-            <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-              <Chip size="small" variant="outlined" label={t('storages.children', { count: st.childCount })} />
-              <Chip size="small" variant="outlined" color="primary" label={t('storages.items', { count: st.itemCount })} />
-            </Stack>
           </Box>
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', flexShrink: 0 }}>
             <Button size="small" variant="contained" startIcon={<AddIcon />} onClick={() => actions.onAddItem(st)}>
@@ -633,18 +622,8 @@ function StorageOverview({
           </Stack>
         </Stack>
         <Divider />
-        <Stack direction="row" sx={{ alignItems: 'center' }}>
-          <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 600, flexGrow: 1 }}>
-            {t('storageItems.inStorage', { name: st.name })}
-          </Typography>
-          <FormControlLabel
-            control={<Switch size="small" checked={recursive} onChange={(e) => setRecursive(e.target.checked)} />}
-            label={t('storageItems.recursive')}
-          />
-        </Stack>
         <ItemList
           query={items}
-          showStorage={recursive}
           emptyText={filter.deleted ? t('storageItems.emptyDeleted') : t('storageItems.empty')}
           onSelect={onSelectItem}
         />
@@ -749,8 +728,6 @@ interface ItemQuery {
 /** Items with a summary line each, selecting one on click. */
 function ItemList({
   query,
-  showStorage,
-  emptyText,
   onSelect,
 }: {
   query: ItemQuery;
@@ -760,17 +737,11 @@ function ItemList({
 }) {
   const { t } = useTranslation();
   const items = query.data?.pages.flatMap((p) => p.items) ?? [];
-  const total = query.data?.pages[0]?.total ?? 0;
 
   return (
     <>
       {query.isPending && <Loading />}
       <ErrorMessage error={query.error} />
-      {query.isSuccess && (
-        <Typography variant="body2" color="text.secondary">
-          {items.length === 0 ? emptyText : t('storageItems.count', { count: total })}
-        </Typography>
-      )}
       {items.length > 0 && (
         <Paper variant="outlined">
           <List dense disablePadding>
@@ -786,7 +757,6 @@ function ItemList({
                         {!item.usable && <Chip size="small" color="error" variant="outlined" label={t('storageItems.notUsable')} />}
                         {item.decommissionedAt && <Chip size="small" variant="outlined" label={t('storageItems.decommissionedBadge')} />}
                         {item.deletedAt && <Chip size="small" color="warning" variant="outlined" label={t('storageItems.deleted')} />}
-                        {showStorage && <Chip size="small" variant="outlined" icon={<InventoryIcon />} label={<StorageName id={item.storageId} />} />}
                       </Stack>
                     }
                     secondary={itemSummary(t, item) || undefined}

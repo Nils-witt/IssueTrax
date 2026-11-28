@@ -1,7 +1,9 @@
 package domain_test
 
 import (
+	"cmp"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -28,6 +30,22 @@ func TestIssueStatus_Valid(t *testing.T) {
 	}
 }
 
+func TestIssuePriority_Valid(t *testing.T) {
+	t.Parallel()
+
+	for _, p := range domain.IssuePriorities() {
+		if !p.Valid() {
+			t.Errorf("%q.Valid() = false", p)
+		}
+	}
+
+	for _, p := range []domain.IssuePriority{"", "HIGH", "critical"} {
+		if p.Valid() {
+			t.Errorf("%q.Valid() = true", p)
+		}
+	}
+}
+
 func TestIssue_Key(t *testing.T) {
 	t.Parallel()
 
@@ -42,13 +60,25 @@ func TestNewIssue(t *testing.T) {
 	tag := domain.TagID(uuid.New())
 
 	tests := []struct {
-		name       string
-		params     domain.NewIssueParams
-		wantStatus domain.IssueStatus
-		wantFields map[string]string
+		name         string
+		params       domain.NewIssueParams
+		wantStatus   domain.IssueStatus
+		wantPriority domain.IssuePriority
+		wantFields   map[string]string
 	}{
 		{name: "defaults to open", params: domain.NewIssueParams{Title: " Bug "}, wantStatus: domain.StatusOpen},
 		{name: "explicit draft", params: domain.NewIssueParams{Title: "Bug", Status: domain.StatusDraft}, wantStatus: domain.StatusDraft},
+		{
+			name:         "explicit priority",
+			params:       domain.NewIssueParams{Title: "Bug", Priority: domain.PriorityUrgent},
+			wantStatus:   domain.StatusOpen,
+			wantPriority: domain.PriorityUrgent,
+		},
+		{
+			name:       "bad priority",
+			params:     domain.NewIssueParams{Title: "Bug", Priority: "critical"},
+			wantFields: map[string]string{"priority": domain.FieldInvalid},
+		},
 		{name: "title at limit", params: domain.NewIssueParams{Title: strings.Repeat("ü", 200)}, wantStatus: domain.StatusOpen},
 		{
 			name:       "dedupes tags",
@@ -83,6 +113,10 @@ func TestNewIssue(t *testing.T) {
 
 			if tt.wantFields != nil {
 				return
+			}
+
+			if got.Priority != cmp.Or(tt.wantPriority, domain.PriorityNone) {
+				t.Fatalf("Priority = %q, want %q", got.Priority, cmp.Or(tt.wantPriority, domain.PriorityNone))
 			}
 
 			if got.Status != tt.wantStatus || got.Title != strings.TrimSpace(tt.params.Title) || !got.CreatedAt.Equal(testNow) {
@@ -186,7 +220,7 @@ func TestIssue_Apply(t *testing.T) {
 			err = issue.Apply(tt.changes, later)
 
 			if !checkApplyErr(t, err, tt.wantErr, tt.wantFields) {
-				if issue.Title != before.Title || issue.Status != before.Status {
+				if !reflect.DeepEqual(issue, before) {
 					t.Fatalf("failed Apply() changed issue to %+v", issue)
 				}
 
@@ -195,6 +229,38 @@ func TestIssue_Apply(t *testing.T) {
 
 			tt.check(t, issue)
 		})
+	}
+}
+
+func TestIssue_ApplyPriority(t *testing.T) {
+	t.Parallel()
+
+	later := testNow.Add(time.Hour)
+
+	issue, err := domain.NewIssue(domain.NewIssueParams{Title: "Old", Now: testNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	before := issue
+	checkApplyErr(t, issue.Apply(domain.IssueChanges{Priority: new(domain.IssuePriority("critical"))}, later), nil,
+		map[string]string{"priority": domain.FieldInvalid})
+
+	if !reflect.DeepEqual(issue, before) {
+		t.Fatalf("failed Apply() changed issue to %+v", issue)
+	}
+
+	if err := issue.Apply(domain.IssueChanges{Priority: new(domain.PriorityHigh)}, later); err != nil {
+		t.Fatal(err)
+	}
+
+	if issue.Priority != domain.PriorityHigh || !issue.UpdatedAt.Equal(later) {
+		t.Fatalf("Apply() = %+v", issue)
+	}
+
+	issue.Status = domain.StatusArchived
+	if err := issue.Apply(domain.IssueChanges{Priority: new(domain.PriorityLow)}, later); !errors.Is(err, domain.ErrArchived) {
+		t.Fatalf("archived Apply() = %v, want ErrArchived", err)
 	}
 }
 

@@ -23,6 +23,7 @@ func testIssuesCreateGetAndUpdate(t *testing.T, newRepos NewRepositories) {
 	want := issue(t, r, p, ada, func(i *domain.Issue) {
 		i.Description = "details"
 		i.Status = domain.StatusDraft
+		i.Priority = domain.PriorityHigh
 		i.Tags = []domain.TagID{bug.ID, ui.ID}
 		i.Assignees = []domain.UserID{ada.ID, bob.ID}
 	})
@@ -34,7 +35,7 @@ func testIssuesCreateGetAndUpdate(t *testing.T, newRepos NewRepositories) {
 		t.Fatalf("Get() = %+v, want %+v", got, want)
 	}
 
-	want.Title, want.Status, want.UpdatedAt = "Changed", domain.StatusClosed, now.Add(time.Minute)
+	want.Title, want.Status, want.Priority, want.UpdatedAt = "Changed", domain.StatusClosed, domain.PriorityLow, now.Add(time.Minute)
 	want.Tags, want.Assignees = []domain.TagID{ui.ID}, []domain.UserID{}
 	must(t, r.Issues.Update(t.Context(), want))
 
@@ -97,11 +98,13 @@ func seedIssueList(t *testing.T, newRepos NewRepositories) listFixture {
 	})
 	issue(t, r, p, ada, func(i *domain.Issue) {
 		i.Title, i.Description, i.Status = "Crash on save", "Stack trace mentions the EDITOR", domain.StatusClosed
+		i.Priority = domain.PriorityUrgent
 		i.Tags = []domain.TagID{bug.ID}
 		i.Assignees = []domain.UserID{ada.ID, bob.ID}
 	})
 	issue(t, r, p, ada, func(i *domain.Issue) {
 		i.Title, i.Status, i.Tags = "Dark mode at 100%", domain.StatusDraft, []domain.TagID{ui.ID}
+		i.Priority = domain.PriorityLow
 	})
 	issue(t, r, p, ada, func(i *domain.Issue) { i.Title, i.Status = "Old_thing", domain.StatusArchived })
 	issue(t, r, other, ada, func(i *domain.Issue) { i.Title = "Login bug elsewhere" })
@@ -135,6 +138,12 @@ func testIssuesListFilters(t *testing.T, newRepos NewRepositories) {
 	}{
 		{name: "active statuses", filter: filter(port.IssueFilter{}), want: []int64{3, 2, 1}},
 		{name: "archived", filter: filter(port.IssueFilter{Statuses: []domain.IssueStatus{domain.StatusArchived}}), want: []int64{4}},
+		{name: "one priority", filter: filter(port.IssueFilter{Priorities: []domain.IssuePriority{domain.PriorityUrgent}}), want: []int64{2}},
+		{
+			name:   "several priorities",
+			filter: filter(port.IssueFilter{Priorities: []domain.IssuePriority{domain.PriorityNone, domain.PriorityLow}}),
+			want:   []int64{3, 1},
+		},
 		{name: "one tag", filter: filter(port.IssueFilter{TagIDs: []domain.TagID{bug.ID}}), want: []int64{2, 1}},
 		{name: "all tags", filter: filter(port.IssueFilter{TagIDs: []domain.TagID{bug.ID, ui.ID}}), want: []int64{1}},
 		{name: "any tag", filter: filter(port.IssueFilter{TagIDs: []domain.TagID{bug.ID, ui.ID}, TagMode: anyOf}), want: []int64{3, 2, 1}},

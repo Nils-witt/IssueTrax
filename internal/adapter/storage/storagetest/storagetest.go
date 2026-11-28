@@ -165,7 +165,7 @@ func issue(t *testing.T, r service.Repositories, p domain.Project, by domain.Use
 
 	i := domain.Issue{
 		ID: domain.IssueID(newID()), ProjectID: p.ID, Number: n, Title: "Issue " + strconv.FormatInt(n, 10),
-		Status: domain.StatusOpen, Tags: []domain.TagID{}, Assignees: []domain.UserID{}, StorageItems: []domain.StorageItemID{},
+		Status: domain.StatusOpen, Priority: domain.PriorityNone, Tags: []domain.TagID{}, Assignees: []domain.UserID{}, StorageItems: []domain.StorageItemID{},
 		CreatedBy: by.ID, CreatedAt: now, UpdatedAt: now,
 	}
 
@@ -193,7 +193,7 @@ func equalIssues(a, b domain.Issue) bool {
 	a, b = sorted(a), sorted(b)
 
 	return a.ID == b.ID && a.ProjectID == b.ProjectID && a.Number == b.Number && a.Title == b.Title &&
-		a.Description == b.Description && a.Status == b.Status && a.CreatedBy == b.CreatedBy &&
+		a.Description == b.Description && a.Status == b.Status && a.Priority == b.Priority && a.CreatedBy == b.CreatedBy &&
 		a.CreatedAt.Equal(b.CreatedAt) && a.UpdatedAt.Equal(b.UpdatedAt) &&
 		slices.Equal(a.Tags, b.Tags) && slices.Equal(a.Assignees, b.Assignees) && slices.Equal(a.StorageItems, b.StorageItems)
 }

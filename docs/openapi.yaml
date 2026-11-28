@@ -424,6 +424,14 @@ paths:
             items: { $ref: "#/components/schemas/IssueStatus" }
           style: form
           explode: true
+        - name: priority
+          in: query
+          description: Repeat to include several priorities. Without it, every priority matches.
+          schema:
+            type: array
+            items: { $ref: "#/components/schemas/IssuePriority" }
+          style: form
+          explode: true
         - name: tag
           in: query
           description: Tag IDs; repeat for several.
@@ -1695,6 +1703,11 @@ components:
       type: string
       enum: [draft, open, closed, archived]
 
+    IssuePriority:
+      type: string
+      description: From least to most urgent; `none` means not prioritized yet.
+      enum: [none, low, medium, high, urgent]
+
     MatchMode:
       type: string
       enum: [all, any]
@@ -1942,7 +1955,7 @@ components:
 
     Issue:
       type: object
-      required: [id, key, number, projectKey, title, description, status, tags, assignees, storageItems, createdBy, createdAt, updatedAt]
+      required: [id, key, number, projectKey, title, description, status, priority, tags, assignees, storageItems, createdBy, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         key: { type: string, example: TRAX-42 }
@@ -1951,6 +1964,7 @@ components:
         title: { type: string, maxLength: 200 }
         description: { type: string, description: Markdown }
         status: { $ref: "#/components/schemas/IssueStatus" }
+        priority: { $ref: "#/components/schemas/IssuePriority" }
         tags:
           type: array
           description: Ordered by name.
@@ -2011,6 +2025,9 @@ components:
         status:
           allOf: [{ $ref: "#/components/schemas/IssueStatus" }]
           default: open
+        priority:
+          allOf: [{ $ref: "#/components/schemas/IssuePriority" }]
+          default: none
         tags: { $ref: "#/components/schemas/TagNames" }
         assignees:
           type: array
@@ -2030,6 +2047,7 @@ components:
         title: { type: string, minLength: 1, maxLength: 200 }
         description: { type: string }
         status: { $ref: "#/components/schemas/IssueStatus" }
+        priority: { $ref: "#/components/schemas/IssuePriority" }
         tags: { $ref: "#/components/schemas/TagNames" }
         assignees:
           type: array

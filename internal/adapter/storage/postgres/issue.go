@@ -33,6 +33,7 @@ func (r *IssueRepository) Create(ctx context.Context, issue domain.Issue) error 
 			Title:       issue.Title,
 			Description: issue.Description,
 			Status:      sqlc.IssueStatus(issue.Status),
+			Priority:    sqlc.IssuePriority(issue.Priority),
 			CreatedBy:   uuid.UUID(issue.CreatedBy),
 			CreatedAt:   issue.CreatedAt,
 			UpdatedAt:   issue.UpdatedAt,
@@ -56,6 +57,7 @@ func (r *IssueRepository) Update(ctx context.Context, issue domain.Issue) error 
 			Title:       issue.Title,
 			Description: issue.Description,
 			Status:      sqlc.IssueStatus(issue.Status),
+			Priority:    sqlc.IssuePriority(issue.Priority),
 			UpdatedAt:   issue.UpdatedAt,
 		})
 		if err != nil {
@@ -173,9 +175,15 @@ func (r *IssueRepository) List(
 		statuses = append(statuses, sqlc.IssueStatus(s))
 	}
 
+	priorities := make([]sqlc.IssuePriority, 0, len(filter.Priorities))
+	for _, p := range filter.Priorities {
+		priorities = append(priorities, sqlc.IssuePriority(p))
+	}
+
 	params := sqlc.ListIssuesParams{
 		ProjectID:       uuid.UUID(project),
 		Statuses:        statuses,
+		Priorities:      priorities,
 		TagIds:          uuids(filter.TagIDs),
 		TagsAll:         filter.TagMode != port.MatchAny,
 		AssigneeIds:     uuids(filter.AssigneeIDs),
@@ -200,6 +208,7 @@ func (r *IssueRepository) List(
 		result.Total, err = q.CountIssues(ctx, sqlc.CountIssuesParams{
 			ProjectID:       params.ProjectID,
 			Statuses:        params.Statuses,
+			Priorities:      params.Priorities,
 			TagIds:          params.TagIds,
 			TagsAll:         params.TagsAll,
 			AssigneeIds:     params.AssigneeIds,
@@ -341,6 +350,7 @@ func (r *IssueRepository) withRelations(ctx context.Context, rows []sqlc.Issue) 
 			Title:        row.Title,
 			Description:  row.Description,
 			Status:       domain.IssueStatus(row.Status),
+			Priority:     domain.IssuePriority(row.Priority),
 			Tags:         nonNil(tags[row.ID]),
 			Assignees:    nonNil(assignees[row.ID]),
 			StorageItems: nonNil(items[row.ID]),

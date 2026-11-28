@@ -68,6 +68,7 @@ func (s *IssueService) Create(
 			Title:        in.Title,
 			Description:  in.Description,
 			Status:       in.Status,
+			Priority:     in.Priority,
 			Assignees:    assignees,
 			Tags:         tags,
 			StorageItems: items,
@@ -89,6 +90,7 @@ func (s *IssueService) Create(
 		changes := domain.AuditChanges{}
 		changes.Initial("title", issue.Title)
 		changes.Initial("status", string(issue.Status))
+		changes.Initial("priority", string(issue.Priority))
 		changes.InitialText("description", issue.Description)
 		changes.InitialList("tags", tagNames(view.Tags))
 		changes.InitialList("assignees", userNames(view.Assignees))
@@ -205,8 +207,8 @@ func (s *IssueService) Update(
 // changes turns in into domain changes, resolving tags and assignees. The
 // archived check runs first so an archived issue never creates tags.
 func (s *IssueService) changes(ctx context.Context, issue domain.Issue, in port.UpdateIssueInput) (domain.IssueChanges, error) {
-	changes := domain.IssueChanges{Title: in.Title, Description: in.Description, Status: in.Status}
-	statusOnly := in.Title == nil && in.Description == nil && in.Tags == nil && in.Assignees == nil && in.StorageItems == nil
+	changes := domain.IssueChanges{Title: in.Title, Description: in.Description, Status: in.Status, Priority: in.Priority}
+	statusOnly := in.Title == nil && in.Description == nil && in.Priority == nil && in.Tags == nil && in.Assignees == nil && in.StorageItems == nil
 
 	if err := issue.CheckEditable(statusOnly); err != nil {
 		return domain.IssueChanges{}, err
@@ -519,6 +521,12 @@ func normalizeFilter(f port.IssueFilter) (port.IssueFilter, error) {
 		}
 	}
 
+	for _, p := range f.Priorities {
+		if !p.Valid() {
+			fields["priority"] = domain.FieldInvalid
+		}
+	}
+
 	if len(f.Statuses) == 0 {
 		f.Statuses = []domain.IssueStatus{domain.StatusDraft, domain.StatusOpen, domain.StatusClosed}
 	}
@@ -547,6 +555,7 @@ func normalizeFilter(f port.IssueFilter) (port.IssueFilter, error) {
 	}
 
 	f.Statuses = unique(f.Statuses)
+	f.Priorities = unique(f.Priorities)
 	f.TagIDs = unique(f.TagIDs)
 	f.AssigneeIDs = unique(f.AssigneeIDs)
 	f.StorageItemIDs = unique(f.StorageItemIDs)
@@ -570,6 +579,7 @@ func issueDiff(before, after port.IssueView) domain.AuditChanges {
 	changes := domain.AuditChanges{}
 	changes.Set("title", before.Issue.Title, after.Issue.Title)
 	changes.Set("status", string(before.Issue.Status), string(after.Issue.Status))
+	changes.Set("priority", string(before.Issue.Priority), string(after.Issue.Priority))
 	changes.Text("description", before.Issue.Description, after.Issue.Description)
 	changes.List("tags", tagNames(before.Tags), tagNames(after.Tags))
 	changes.List("assignees", userNames(before.Assignees), userNames(after.Assignees))

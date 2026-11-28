@@ -34,6 +34,27 @@ func IssueStatuses() []IssueStatus {
 // Valid reports whether s is a known status.
 func (s IssueStatus) Valid() bool { return slices.Contains(IssueStatuses(), s) }
 
+// IssuePriority says how urgent an Issue is.
+type IssuePriority string
+
+// Known issue priorities, from least to most urgent. PriorityNone means the
+// issue has not been prioritized yet.
+const (
+	PriorityNone   IssuePriority = "none"
+	PriorityLow    IssuePriority = "low"
+	PriorityMedium IssuePriority = "medium"
+	PriorityHigh   IssuePriority = "high"
+	PriorityUrgent IssuePriority = "urgent"
+)
+
+// IssuePriorities lists every valid priority from least to most urgent.
+func IssuePriorities() []IssuePriority {
+	return []IssuePriority{PriorityNone, PriorityLow, PriorityMedium, PriorityHigh, PriorityUrgent}
+}
+
+// Valid reports whether p is a known priority.
+func (p IssuePriority) Valid() bool { return slices.Contains(IssuePriorities(), p) }
+
 // Issue is a single tracked work item inside a project.
 type Issue struct {
 	ID          IssueID
@@ -42,6 +63,7 @@ type Issue struct {
 	Title       string
 	Description string
 	Status      IssueStatus
+	Priority    IssuePriority
 	Assignees   []UserID
 	Tags        []TagID
 	// StorageItems are the storage items (of any kind) the issue concerns.
@@ -64,7 +86,9 @@ type NewIssueParams struct {
 	Title       string
 	Description string
 	// Status defaults to StatusOpen when empty.
-	Status       IssueStatus
+	Status IssueStatus
+	// Priority defaults to PriorityNone when empty.
+	Priority     IssuePriority
 	Assignees    []UserID
 	Tags         []TagID
 	StorageItems []StorageItemID
@@ -85,6 +109,15 @@ func NewIssue(p NewIssueParams) (Issue, error) {
 		f.add("status", FieldInvalid)
 	}
 
+	priority := p.Priority
+	if priority == "" {
+		priority = PriorityNone
+	}
+
+	if !priority.Valid() {
+		f.add("priority", FieldInvalid)
+	}
+
 	issue := Issue{
 		ID:           p.ID,
 		ProjectID:    p.ProjectID,
@@ -92,6 +125,7 @@ func NewIssue(p NewIssueParams) (Issue, error) {
 		Title:        checkRequiredText(f, "title", p.Title, maxTitleRunes),
 		Description:  checkDescription(f, "description", p.Description),
 		Status:       status,
+		Priority:     priority,
 		Assignees:    dedupe(p.Assignees),
 		Tags:         dedupe(p.Tags),
 		StorageItems: dedupe(p.StorageItems),
@@ -113,6 +147,7 @@ type IssueChanges struct {
 	Title        *string
 	Description  *string
 	Status       *IssueStatus
+	Priority     *IssuePriority
 	Tags         *[]TagID
 	Assignees    *[]UserID
 	StorageItems *[]StorageItemID
@@ -120,7 +155,7 @@ type IssueChanges struct {
 
 // StatusOnly reports whether c changes nothing but (possibly) the status.
 func (c IssueChanges) StatusOnly() bool {
-	return c.Title == nil && c.Description == nil && c.Tags == nil && c.Assignees == nil && c.StorageItems == nil
+	return c.Title == nil && c.Description == nil && c.Priority == nil && c.Tags == nil && c.Assignees == nil && c.StorageItems == nil
 }
 
 // CheckEditable returns ErrArchived when i is archived and a change would
@@ -160,6 +195,15 @@ func (i *Issue) Apply(c IssueChanges, now time.Time) error {
 		}
 
 		next.Status = *c.Status
+		changed = true
+	}
+
+	if c.Priority != nil {
+		if !c.Priority.Valid() {
+			f.add("priority", FieldInvalid)
+		}
+
+		next.Priority = *c.Priority
 		changed = true
 	}
 

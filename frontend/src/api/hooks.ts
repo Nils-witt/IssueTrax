@@ -191,7 +191,7 @@ export function useUpdateTag(key: string) {
 
 /**
  * Lists issues. filterQuery is the URL query string of the issue list
- * page (status, tag, tagMode, assignee, assigneeMode, q), which uses the
+ * page (status, priority, tag, tagMode, assignee, assigneeMode, q), which uses the
  * same parameter names as the API.
  */
 export function useIssues(key: string, filterQuery: string) {

@@ -24,13 +24,14 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { useIssues, useTags, useUsers } from '../api/hooks';
-import { issueStatuses, type Issue, type MatchMode, type StorageItemRef } from '../api/types';
+import { issuePriorities, issueStatuses, type Issue, type MatchMode, type StorageItemRef } from '../api/types';
 import { useParam } from '../app/params';
 import { ProjectNav } from '../app/ProjectNav';
 import { DateTime } from '../components/DateTime';
 import { ErrorMessage } from '../components/ErrorMessage';
 import { KeyText } from '../components/KeyText';
 import { Loading } from '../components/Loading';
+import { PriorityBadge } from '../components/PriorityBadge';
 import { StatusBadge } from '../components/StatusBadge';
 import { StorageItemPicker } from '../components/StorageItemPicker';
 import { TagPicker } from '../components/TagPicker';
@@ -40,7 +41,7 @@ import { IssueBulkBar } from './IssueBulkBar';
 
 // The page's URL query uses the API's parameter names, so a filtered view
 // is a bookmarkable URL and maps 1:1 onto GET /api/projects/{key}/issues.
-const filterParams = ['status', 'tag', 'tagMode', 'assignee', 'assigneeMode', 'storageItem', 'storageItemMode', 'q'] as const;
+const filterParams = ['status', 'priority', 'tag', 'tagMode', 'assignee', 'assigneeMode', 'storageItem', 'storageItemMode', 'q'] as const;
 
 export function IssuesPage() {
   const { t } = useTranslation();
@@ -101,7 +102,7 @@ export function IssuesPage() {
   );
 }
 
-// Columns beyond key, title and status are hidden on narrow screens.
+// Columns beyond key, title, priority and status are hidden on narrow screens.
 const wide = { display: { xs: 'none', md: 'flex' } } as const;
 
 interface IssueTableProps {
@@ -145,11 +146,14 @@ function IssueTable({ issues, selectedIds, onSelectedChange }: IssueTableProps) 
                 display: 'grid',
                 gap: 1.5,
                 alignItems: 'center',
-                gridTemplateColumns: { xs: '6rem 1fr auto', md: '6rem 1fr auto auto 9rem auto' },
+                gridTemplateColumns: { xs: '6rem 1fr auto auto', md: '6rem 1fr auto auto auto 9rem auto' },
               }}
             >
               <KeyText>{i.key}</KeyText>
               <Typography sx={{ fontWeight: 500 }}>{i.title}</Typography>
+              <Box>
+                <PriorityBadge priority={i.priority} />
+              </Box>
               <StatusBadge status={i.status} />
               <Stack direction="row" sx={{ ...wide, flexWrap: 'wrap', gap: 0.5 }}>
                 {i.tags.map((tag) => (
@@ -242,6 +246,13 @@ function FilterBar({ projectKey, knownItems }: { projectKey: string; knownItems:
         options={issueStatuses.map((s) => ({ value: s, label: t(`status.${s}`) }))}
         value={params.getAll('status')}
         onChange={(v) => setAll('status', v)}
+      />
+
+      <MultiFilter
+        label={t('filters.priorities')}
+        options={issuePriorities.map((p) => ({ value: p, label: t(`priority.${p}`) }))}
+        value={params.getAll('priority')}
+        onChange={(v) => setAll('priority', v)}
       />
 
       {tags.data && tags.data.length > 0 && (

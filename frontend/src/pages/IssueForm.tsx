@@ -5,7 +5,7 @@ import TextField from '@mui/material/TextField';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useTags, useUsers } from '../api/hooks';
-import { issueStatuses, type CreateIssueInput, type IssueStatus } from '../api/types';
+import { issuePriorities, issueStatuses, type CreateIssueInput, type IssuePriority, type IssueStatus } from '../api/types';
 import { ErrorMessage } from '../components/ErrorMessage';
 import { MarkdownEditor } from '../components/MarkdownEditor';
 import { StorageItemPicker } from '../components/StorageItemPicker';
@@ -17,6 +17,7 @@ export interface IssueFormValues {
   title: string;
   description: string;
   status: IssueStatus;
+  priority: IssuePriority;
   tags: string[];
   assignees: string[];
   storageItems: string[];
@@ -69,22 +70,41 @@ export function IssueForm({ projectKey, initial, submitLabel, pending, error, on
         error={fieldError('description')}
       />
 
-      <TextField
-        select
-        id="status"
-        label={t('issues.status')}
-        value={values.status}
-        onChange={(e) => set('status', e.target.value as IssueStatus)}
-        error={!!fieldError('status')}
-        helperText={fieldError('status')}
-        sx={{ maxWidth: '16rem' }}
-      >
-        {issueStatuses.map((s) => (
-          <MenuItem key={s} value={s}>
-            {t(`status.${s}`)}
-          </MenuItem>
-        ))}
-      </TextField>
+      <Stack direction="row" spacing={2}>
+        <TextField
+          select
+          id="status"
+          label={t('issues.status')}
+          value={values.status}
+          onChange={(e) => set('status', e.target.value as IssueStatus)}
+          error={!!fieldError('status')}
+          helperText={fieldError('status')}
+          sx={{ flex: 1, maxWidth: '16rem' }}
+        >
+          {issueStatuses.map((s) => (
+            <MenuItem key={s} value={s}>
+              {t(`status.${s}`)}
+            </MenuItem>
+          ))}
+        </TextField>
+
+        <TextField
+          select
+          id="priority"
+          label={t('issues.priority')}
+          value={values.priority}
+          onChange={(e) => set('priority', e.target.value as IssuePriority)}
+          error={!!fieldError('priority')}
+          helperText={fieldError('priority')}
+          sx={{ flex: 1, maxWidth: '16rem' }}
+        >
+          {issuePriorities.map((p) => (
+            <MenuItem key={p} value={p}>
+              {t(`priority.${p}`)}
+            </MenuItem>
+          ))}
+        </TextField>
+      </Stack>
 
       <TagInput
         id="tags"

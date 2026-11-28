@@ -75,6 +75,33 @@ func TestIssueService_Create(t *testing.T) {
 	}
 }
 
+func TestIssueService_Priority(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ada := f.addUser(t, "ada")
+	f.addProject(t, "TRAX", "IssueTrax")
+
+	plain := f.addIssue(t, ada.ID, "TRAX", port.CreateIssueInput{Title: "Plain"})
+	if plain.Issue.Priority != domain.PriorityNone {
+		t.Fatalf("default priority = %q, want none", plain.Issue.Priority)
+	}
+
+	urgent := f.addIssue(t, ada.ID, "TRAX", port.CreateIssueInput{Title: "Urgent", Priority: domain.PriorityUrgent})
+	if urgent.Issue.Priority != domain.PriorityUrgent {
+		t.Fatalf("priority = %q, want urgent", urgent.Issue.Priority)
+	}
+
+	got, err := f.issues.Update(t.Context(), testActor, "TRAX", plain.Issue.Number, port.UpdateIssueInput{Priority: new(domain.PriorityLow)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Issue.Priority != domain.PriorityLow || got.Issue.Title != "Plain" {
+		t.Fatalf("after update = %+v", got.Issue)
+	}
+}
+
 func TestIssueService_CreateErrors(t *testing.T) {
 	t.Parallel()
 
@@ -157,7 +184,7 @@ func TestIssueService_List(t *testing.T) {
 	f.addIssue(t, ada.ID, "TRAX", port.CreateIssueInput{Title: "Login bug", Tags: []string{"bug", "ui"}, Assignees: []domain.UserID{ada.ID}})
 	f.addIssue(t, ada.ID, "TRAX", port.CreateIssueInput{
 		Title: "Crash on save", Description: "Stack trace mentions the Editor",
-		Status: domain.StatusClosed, Tags: []string{"bug"}, Assignees: []domain.UserID{ada.ID, bob.ID},
+		Status: domain.StatusClosed, Priority: domain.PriorityUrgent, Tags: []string{"bug"}, Assignees: []domain.UserID{ada.ID, bob.ID},
 	})
 	f.addIssue(t, ada.ID, "TRAX", port.CreateIssueInput{Title: "Dark mode", Status: domain.StatusDraft, Tags: []string{"ui"}})
 	f.addIssue(t, ada.ID, "TRAX", port.CreateIssueInput{Title: "Old thing", Status: domain.StatusArchived})
@@ -176,6 +203,7 @@ func TestIssueService_List(t *testing.T) {
 	}{
 		{name: "default hides archived", filter: port.IssueFilter{}, want: []int64{3, 2, 1}},
 		{name: "archived only", filter: port.IssueFilter{Statuses: []domain.IssueStatus{domain.StatusArchived}}, want: []int64{4}},
+		{name: "priority", filter: port.IssueFilter{Priorities: []domain.IssuePriority{domain.PriorityUrgent}}, want: []int64{2}},
 		{name: "one tag", filter: port.IssueFilter{TagIDs: []domain.TagID{bug}}, want: []int64{2, 1}},
 		{name: "all tags", filter: port.IssueFilter{TagIDs: []domain.TagID{bug, ui}}, want: []int64{1}},
 		{name: "any tag", filter: port.IssueFilter{TagIDs: []domain.TagID{bug, ui}, TagMode: port.MatchAny}, want: []int64{3, 2, 1}},
@@ -225,6 +253,7 @@ func TestIssueService_ListInvalidFilter(t *testing.T) {
 		field  string
 	}{
 		{name: "status", filter: port.IssueFilter{Statuses: []domain.IssueStatus{"done"}}, field: "status"},
+		{name: "priority", filter: port.IssueFilter{Priorities: []domain.IssuePriority{"critical"}}, field: "priority"},
 		{name: "tag mode", filter: port.IssueFilter{TagMode: "some"}, field: "tagMode"},
 		{name: "assignee mode", filter: port.IssueFilter{AssigneeMode: "some"}, field: "assigneeMode"},
 	}
@@ -333,6 +362,7 @@ func TestIssueService_UpdateArchived(t *testing.T) {
 	}
 
 	wantCode(t, update(port.UpdateIssueInput{Title: new("New")}), domain.CodeIssueArchived)
+	wantCode(t, update(port.UpdateIssueInput{Priority: new(domain.PriorityHigh)}), domain.CodeIssueArchived)
 	wantCode(t, update(port.UpdateIssueInput{Status: new(domain.StatusOpen), Tags: &[]string{"fresh"}}), domain.CodeIssueArchived)
 
 	tags, err := f.tags.List(t.Context(), "TRAX")

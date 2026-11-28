@@ -12,7 +12,7 @@ import Typography from '@mui/material/Typography';
 import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useBulkUpdateIssues, useTags, useUsers, type BulkIssueUpdate } from '../api/hooks';
-import { issueStatuses, type Issue, type IssueStatus, type UpdateIssueInput } from '../api/types';
+import { issuePriorities, issueStatuses, type Issue, type IssuePriority, type IssueStatus, type UpdateIssueInput } from '../api/types';
 import { TagPicker } from '../components/TagPicker';
 import { UserPicker } from '../components/UserPicker';
 import { errorText } from '../lib/errors';
@@ -35,6 +35,7 @@ export function IssueBulkBar({ projectKey, issues, selected, total, onSelectAll 
   const tags = useTags(projectKey);
   const users = useUsers();
   const statusLabelId = useId();
+  const priorityLabelId = useId();
 
   const count = selected.length;
   const all = count > 0 && count === issues.length;
@@ -52,6 +53,10 @@ export function IssueBulkBar({ projectKey, issues, selected, total, onSelectAll 
 
   function setStatus(status: IssueStatus) {
     apply((i) => (i.status === status ? null : { status }));
+  }
+
+  function setPriority(priority: IssuePriority) {
+    apply((i) => (i.priority === priority ? null : { priority }));
   }
 
   function editTags(ids: string[], add: boolean) {
@@ -100,6 +105,22 @@ export function IssueBulkBar({ projectKey, issues, selected, total, onSelectAll 
                   {issueStatuses.map((s) => (
                     <MenuItem key={s} value={s} dense>
                       {t(`status.${s}`)}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+
+              <FormControl size="small" sx={{ minWidth: '10rem' }} disabled={busy}>
+                <InputLabel id={priorityLabelId}>{t('bulk.setPriority')}</InputLabel>
+                <Select
+                  labelId={priorityLabelId}
+                  label={t('bulk.setPriority')}
+                  value=""
+                  onChange={(e) => setPriority(e.target.value as IssuePriority)}
+                >
+                  {issuePriorities.map((p) => (
+                    <MenuItem key={p} value={p} dense>
+                      {t(`priority.${p}`)}
                     </MenuItem>
                   ))}
                 </Select>

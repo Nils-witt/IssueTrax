@@ -17,6 +17,7 @@ type issueResponse struct {
 	Title       string         `json:"title"`
 	Description string         `json:"description"`
 	Status      string         `json:"status"`
+	Priority    string         `json:"priority"`
 	Tags        []tagResponse  `json:"tags"`
 	Assignees   []userResponse `json:"assignees"`
 	// StorageItems are the linked storage items, deleted ones included.
@@ -35,6 +36,7 @@ func toIssueResponse(v port.IssueView) issueResponse {
 		Title:        v.Issue.Title,
 		Description:  v.Issue.Description,
 		Status:       string(v.Issue.Status),
+		Priority:     string(v.Issue.Priority),
 		Tags:         make([]tagResponse, 0, len(v.Tags)),
 		Assignees:    make([]userResponse, 0, len(v.Assignees)),
 		StorageItems: make([]storageItemRefResponse, 0, len(v.StorageItems)),
@@ -62,6 +64,7 @@ type createIssueRequest struct {
 	Title       string   `json:"title"`
 	Description string   `json:"description"`
 	Status      string   `json:"status"`
+	Priority    string   `json:"priority"`
 	Tags        []string `json:"tags"`
 	Assignees   []string `json:"assignees"`
 	// StorageItems are IDs of storage items of any kind to link.
@@ -75,12 +78,13 @@ type updateIssueRequest struct {
 	Title        *string   `json:"title"`
 	Description  *string   `json:"description"`
 	Status       *string   `json:"status"`
+	Priority     *string   `json:"priority"`
 	Tags         *[]string `json:"tags"`
 	Assignees    *[]string `json:"assignees"`
 	StorageItems *[]string `json:"storageItems"`
 }
 
-// GET /api/projects/{key}/issues?status=&tag=&tagMode=&assignee=&assigneeMode=&storageItem=&storageItemMode=&q=&limit=&cursor=.
+// GET /api/projects/{key}/issues?status=&priority=&tag=&tagMode=&assignee=&assigneeMode=&storageItem=&storageItemMode=&q=&limit=&cursor=.
 func (h *Handler) listIssues(w http.ResponseWriter, r *http.Request, _ domain.User) {
 	q := r.URL.Query()
 
@@ -126,6 +130,11 @@ func issueFilter(q map[string][]string) (port.IssueFilter, error) {
 		statuses = append(statuses, domain.IssueStatus(s))
 	}
 
+	priorities := make([]domain.IssuePriority, 0, len(q["priority"]))
+	for _, p := range q["priority"] {
+		priorities = append(priorities, domain.IssuePriority(p))
+	}
+
 	first := func(key string) string {
 		if v := q[key]; len(v) > 0 {
 			return v[0]
@@ -136,6 +145,7 @@ func issueFilter(q map[string][]string) (port.IssueFilter, error) {
 
 	return port.IssueFilter{
 		Statuses:        statuses,
+		Priorities:      priorities,
 		TagIDs:          tags,
 		TagMode:         port.MatchMode(first("tagMode")),
 		AssigneeIDs:     assignees,
@@ -170,6 +180,7 @@ func (h *Handler) createIssue(w http.ResponseWriter, r *http.Request, user domai
 		Title:        req.Title,
 		Description:  req.Description,
 		Status:       domain.IssueStatus(req.Status),
+		Priority:     domain.IssuePriority(req.Priority),
 		Tags:         req.Tags,
 		Assignees:    assignees,
 		StorageItems: items,
@@ -217,6 +228,10 @@ func (h *Handler) updateIssue(w http.ResponseWriter, r *http.Request, user domai
 
 	if req.Status != nil {
 		in.Status = new(domain.IssueStatus(*req.Status))
+	}
+
+	if req.Priority != nil {
+		in.Priority = new(domain.IssuePriority(*req.Priority))
 	}
 
 	if req.Assignees != nil {

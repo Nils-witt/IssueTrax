@@ -15,6 +15,7 @@ type issueJSON struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	Status      string `json:"status"`
+	Priority    string `json:"priority"`
 	Tags        []struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
@@ -115,6 +116,10 @@ func TestIssues_CreateErrors(t *testing.T) {
 	}{
 		{name: "missing title", path: "/api/projects/TRAX/issues", body: `{}`, status: http.StatusUnprocessableEntity, field: `"title":"required"`},
 		{name: "bad status", path: "/api/projects/TRAX/issues", body: `{"title":"x","status":"done"}`, status: http.StatusUnprocessableEntity, field: `"status":"invalid"`},
+		{
+			name: "bad priority", path: "/api/projects/TRAX/issues", body: `{"title":"x","priority":"critical"}`,
+			status: http.StatusUnprocessableEntity, field: `"priority":"invalid"`,
+		},
 		{name: "bad tag", path: "/api/projects/TRAX/issues", body: `{"title":"x","tags":["#"]}`, status: http.StatusUnprocessableEntity, field: `"tags":"invalid"`},
 		{
 			name: "malformed assignee", path: "/api/projects/TRAX/issues", body: `{"title":"x","assignees":["nope"]}`,
@@ -148,7 +153,7 @@ func TestIssues_List(t *testing.T) {
 	me := env.me(t, c)
 
 	first := env.createIssue(t, c, `{"title":"Login bug","tags":["bug","ui"],"assignees":["`+me+`"]}`)
-	env.createIssue(t, c, `{"title":"Crash","status":"closed","tags":["bug"]}`)
+	env.createIssue(t, c, `{"title":"Crash","status":"closed","priority":"urgent","tags":["bug"]}`)
 	env.createIssue(t, c, `{"title":"Dark mode","status":"draft","tags":["ui"]}`)
 	env.createIssue(t, c, `{"title":"Old","status":"archived"}`)
 
@@ -161,6 +166,8 @@ func TestIssues_List(t *testing.T) {
 		{query: "", want: []string{"TRAX-3", "TRAX-2", "TRAX-1"}},
 		{query: "status=archived", want: []string{"TRAX-4"}},
 		{query: "status=open&status=closed", want: []string{"TRAX-2", "TRAX-1"}},
+		{query: "priority=urgent", want: []string{"TRAX-2"}},
+		{query: "priority=none&priority=urgent", want: []string{"TRAX-3", "TRAX-2", "TRAX-1"}},
 		{query: "tag=" + bug + "&tag=" + ui, want: []string{"TRAX-1"}},
 		{query: "tag=" + bug + "&tag=" + ui + "&tagMode=any", want: []string{"TRAX-3", "TRAX-2", "TRAX-1"}},
 		{query: "assignee=" + me, want: []string{"TRAX-1"}},
@@ -189,7 +196,7 @@ func TestIssues_List(t *testing.T) {
 		})
 	}
 
-	for _, q := range []string{"tag=nope", "assignee=nope", "tagMode=some", "assigneeMode=some", "status=done", "limit=0x"} {
+	for _, q := range []string{"tag=nope", "assignee=nope", "tagMode=some", "assigneeMode=some", "status=done", "priority=critical", "limit=0x"} {
 		wantStatus(t, env.do(t, c, http.MethodGet, "/api/projects/TRAX/issues?"+q, ""), http.StatusUnprocessableEntity)
 	}
 }
@@ -212,9 +219,19 @@ func TestIssues_Update(t *testing.T) {
 	var i issueJSON
 	r.json(t, &i)
 
-	if i.Title != "New" || len(i.Tags) != 0 {
+	if i.Title != "New" || len(i.Tags) != 0 || i.Priority != "none" {
 		t.Fatalf("PATCH = %+v", i)
 	}
+
+	r = patch(`{"priority":"high"}`)
+	wantStatus(t, r, http.StatusOK)
+	r.json(t, &i)
+
+	if i.Priority != "high" || i.Title != "New" {
+		t.Fatalf("PATCH priority = %+v", i)
+	}
+
+	wantStatus(t, patch(`{"priority":"critical"}`), http.StatusUnprocessableEntity)
 
 	wantStatus(t, patch(`{"status":"archived"}`), http.StatusOK)
 

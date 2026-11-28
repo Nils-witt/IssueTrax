@@ -3,6 +3,10 @@
 export const issueStatuses = ['draft', 'open', 'closed', 'archived'] as const;
 export type IssueStatus = (typeof issueStatuses)[number];
 
+/** From least to most urgent; `none` means not prioritized yet. */
+export const issuePriorities = ['none', 'low', 'medium', 'high', 'urgent'] as const;
+export type IssuePriority = (typeof issuePriorities)[number];
+
 export type MatchMode = 'all' | 'any';
 
 export interface User {
@@ -144,6 +148,7 @@ export interface Issue {
   title: string;
   description: string;
   status: IssueStatus;
+  priority: IssuePriority;
   tags: Tag[];
   assignees: User[];
   /** Linked storage items, deleted ones included. */
@@ -546,6 +551,8 @@ export interface CreateIssueInput {
   title: string;
   description?: string;
   status?: IssueStatus;
+  /** Defaults to `none`. */
+  priority?: IssuePriority;
   tags?: string[];
   assignees?: string[];
   /** IDs of storage items to link; they must not be deleted. */

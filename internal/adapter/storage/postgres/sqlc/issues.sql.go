@@ -17,21 +17,23 @@ SELECT count(*)
 FROM issues i
 WHERE i.project_id = $1
   AND i.status = ANY ($2::issue_status[])
-  AND (cardinality($3::uuid[]) = 0 OR (
-        SELECT CASE WHEN $4::boolean THEN count(*) = cardinality($3::uuid[]) ELSE count(*) > 0 END
-        FROM issue_tags it WHERE it.issue_id = i.id AND it.tag_id = ANY ($3::uuid[])))
-  AND (cardinality($5::uuid[]) = 0 OR (
-        SELECT CASE WHEN $6::boolean THEN count(*) = cardinality($5::uuid[]) ELSE count(*) > 0 END
-        FROM issue_assignees ia WHERE ia.issue_id = i.id AND ia.user_id = ANY ($5::uuid[])))
-  AND (cardinality($7::uuid[]) = 0 OR (
-        SELECT CASE WHEN $8::boolean THEN count(*) = cardinality($7::uuid[]) ELSE count(*) > 0 END
-        FROM issue_storage_items isi WHERE isi.issue_id = i.id AND isi.storage_item_id = ANY ($7::uuid[])))
-  AND ($9::text = '' OR i.title ILIKE $9::text OR i.description ILIKE $9::text)
+  AND (cardinality($3::issue_priority[]) = 0 OR i.priority = ANY ($3::issue_priority[]))
+  AND (cardinality($4::uuid[]) = 0 OR (
+        SELECT CASE WHEN $5::boolean THEN count(*) = cardinality($4::uuid[]) ELSE count(*) > 0 END
+        FROM issue_tags it WHERE it.issue_id = i.id AND it.tag_id = ANY ($4::uuid[])))
+  AND (cardinality($6::uuid[]) = 0 OR (
+        SELECT CASE WHEN $7::boolean THEN count(*) = cardinality($6::uuid[]) ELSE count(*) > 0 END
+        FROM issue_assignees ia WHERE ia.issue_id = i.id AND ia.user_id = ANY ($6::uuid[])))
+  AND (cardinality($8::uuid[]) = 0 OR (
+        SELECT CASE WHEN $9::boolean THEN count(*) = cardinality($8::uuid[]) ELSE count(*) > 0 END
+        FROM issue_storage_items isi WHERE isi.issue_id = i.id AND isi.storage_item_id = ANY ($8::uuid[])))
+  AND ($10::text = '' OR i.title ILIKE $10::text OR i.description ILIKE $10::text)
 `
 
 type CountIssuesParams struct {
 	ProjectID       uuid.UUID
 	Statuses        []IssueStatus
+	Priorities      []IssuePriority
 	TagIds          []uuid.UUID
 	TagsAll         bool
 	AssigneeIds     []uuid.UUID
@@ -45,6 +47,7 @@ func (q *Queries) CountIssues(ctx context.Context, arg CountIssuesParams) (int64
 	row := q.db.QueryRow(ctx, countIssues,
 		arg.ProjectID,
 		arg.Statuses,
+		arg.Priorities,
 		arg.TagIds,
 		arg.TagsAll,
 		arg.AssigneeIds,
@@ -70,8 +73,8 @@ func (q *Queries) CountIssuesByStorageItem(ctx context.Context, storageItemID uu
 }
 
 const createIssue = `-- name: CreateIssue :exec
-INSERT INTO issues (id, project_id, number, title, description, status, created_by, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO issues (id, project_id, number, title, description, status, priority, created_by, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 `
 
 type CreateIssueParams struct {
@@ -81,6 +84,7 @@ type CreateIssueParams struct {
 	Title       string
 	Description string
 	Status      IssueStatus
+	Priority    IssuePriority
 	CreatedBy   uuid.UUID
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
@@ -94,6 +98,7 @@ func (q *Queries) CreateIssue(ctx context.Context, arg CreateIssueParams) error 
 		arg.Title,
 		arg.Description,
 		arg.Status,
+		arg.Priority,
 		arg.CreatedBy,
 		arg.CreatedAt,
 		arg.UpdatedAt,
@@ -129,7 +134,7 @@ func (q *Queries) DeleteIssueTags(ctx context.Context, issueID uuid.UUID) error 
 }
 
 const getIssue = `-- name: GetIssue :one
-SELECT id, project_id, number, title, description, status, created_by, created_at, updated_at
+SELECT id, project_id, number, title, description, status, created_by, created_at, updated_at, priority
 FROM issues
 WHERE project_id = $1 AND number = $2
 `
@@ -152,12 +157,13 @@ func (q *Queries) GetIssue(ctx context.Context, arg GetIssueParams) (Issue, erro
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Priority,
 	)
 	return i, err
 }
 
 const getIssueForUpdate = `-- name: GetIssueForUpdate :one
-SELECT id, project_id, number, title, description, status, created_by, created_at, updated_at
+SELECT id, project_id, number, title, description, status, created_by, created_at, updated_at, priority
 FROM issues
 WHERE project_id = $1 AND number = $2
 FOR UPDATE
@@ -182,6 +188,7 @@ func (q *Queries) GetIssueForUpdate(ctx context.Context, arg GetIssueForUpdatePa
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Priority,
 	)
 	return i, err
 }
@@ -305,28 +312,30 @@ func (q *Queries) ListIssueTags(ctx context.Context, issueIds []uuid.UUID) ([]Is
 
 const listIssues = `-- name: ListIssues :many
 
-SELECT i.id, i.project_id, i.number, i.title, i.description, i.status, i.created_by, i.created_at, i.updated_at
+SELECT i.id, i.project_id, i.number, i.title, i.description, i.status, i.created_by, i.created_at, i.updated_at, i.priority
 FROM issues i
 WHERE i.project_id = $1
   AND i.status = ANY ($2::issue_status[])
-  AND (cardinality($3::uuid[]) = 0 OR (
-        SELECT CASE WHEN $4::boolean THEN count(*) = cardinality($3::uuid[]) ELSE count(*) > 0 END
-        FROM issue_tags it WHERE it.issue_id = i.id AND it.tag_id = ANY ($3::uuid[])))
-  AND (cardinality($5::uuid[]) = 0 OR (
-        SELECT CASE WHEN $6::boolean THEN count(*) = cardinality($5::uuid[]) ELSE count(*) > 0 END
-        FROM issue_assignees ia WHERE ia.issue_id = i.id AND ia.user_id = ANY ($5::uuid[])))
-  AND (cardinality($7::uuid[]) = 0 OR (
-        SELECT CASE WHEN $8::boolean THEN count(*) = cardinality($7::uuid[]) ELSE count(*) > 0 END
-        FROM issue_storage_items isi WHERE isi.issue_id = i.id AND isi.storage_item_id = ANY ($7::uuid[])))
-  AND ($9::text = '' OR i.title ILIKE $9::text OR i.description ILIKE $9::text)
-  AND ($10::bigint = 0 OR i.number < $10::bigint)
+  AND (cardinality($3::issue_priority[]) = 0 OR i.priority = ANY ($3::issue_priority[]))
+  AND (cardinality($4::uuid[]) = 0 OR (
+        SELECT CASE WHEN $5::boolean THEN count(*) = cardinality($4::uuid[]) ELSE count(*) > 0 END
+        FROM issue_tags it WHERE it.issue_id = i.id AND it.tag_id = ANY ($4::uuid[])))
+  AND (cardinality($6::uuid[]) = 0 OR (
+        SELECT CASE WHEN $7::boolean THEN count(*) = cardinality($6::uuid[]) ELSE count(*) > 0 END
+        FROM issue_assignees ia WHERE ia.issue_id = i.id AND ia.user_id = ANY ($6::uuid[])))
+  AND (cardinality($8::uuid[]) = 0 OR (
+        SELECT CASE WHEN $9::boolean THEN count(*) = cardinality($8::uuid[]) ELSE count(*) > 0 END
+        FROM issue_storage_items isi WHERE isi.issue_id = i.id AND isi.storage_item_id = ANY ($8::uuid[])))
+  AND ($10::text = '' OR i.title ILIKE $10::text OR i.description ILIKE $10::text)
+  AND ($11::bigint = 0 OR i.number < $11::bigint)
 ORDER BY i.number DESC
-LIMIT $11
+LIMIT $12
 `
 
 type ListIssuesParams struct {
 	ProjectID       uuid.UUID
 	Statuses        []IssueStatus
+	Priorities      []IssuePriority
 	TagIds          []uuid.UUID
 	TagsAll         bool
 	AssigneeIds     []uuid.UUID
@@ -341,11 +350,13 @@ type ListIssuesParams struct {
 // The filter predicate below is shared verbatim by ListIssues and
 // CountIssues; keep them in sync. Match modes: an issue matches "all" when
 // it carries every requested tag/assignee/storage item, "any" when it carries one.
+// An empty @priorities matches every priority.
 // @pattern is a pre-escaped ILIKE pattern ('%term%'), empty for no search.
 func (q *Queries) ListIssues(ctx context.Context, arg ListIssuesParams) ([]Issue, error) {
 	rows, err := q.db.Query(ctx, listIssues,
 		arg.ProjectID,
 		arg.Statuses,
+		arg.Priorities,
 		arg.TagIds,
 		arg.TagsAll,
 		arg.AssigneeIds,
@@ -373,6 +384,7 @@ func (q *Queries) ListIssues(ctx context.Context, arg ListIssuesParams) ([]Issue
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Priority,
 		); err != nil {
 			return nil, err
 		}
@@ -385,7 +397,7 @@ func (q *Queries) ListIssues(ctx context.Context, arg ListIssuesParams) ([]Issue
 }
 
 const listIssuesByStorageItem = `-- name: ListIssuesByStorageItem :many
-SELECT i.id, i.project_id, i.number, i.title, i.description, i.status, i.created_by, i.created_at, i.updated_at
+SELECT i.id, i.project_id, i.number, i.title, i.description, i.status, i.created_by, i.created_at, i.updated_at, i.priority
 FROM issues i
 JOIN issue_storage_items isi ON isi.issue_id = i.id
 WHERE isi.storage_item_id = $1
@@ -428,6 +440,7 @@ func (q *Queries) ListIssuesByStorageItem(ctx context.Context, arg ListIssuesByS
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Priority,
 		); err != nil {
 			return nil, err
 		}
@@ -441,14 +454,15 @@ func (q *Queries) ListIssuesByStorageItem(ctx context.Context, arg ListIssuesByS
 
 const updateIssue = `-- name: UpdateIssue :execrows
 UPDATE issues
-SET title = $1, description = $2, status = $3, updated_at = $4
-WHERE id = $5
+SET title = $1, description = $2, status = $3, priority = $4, updated_at = $5
+WHERE id = $6
 `
 
 type UpdateIssueParams struct {
 	Title       string
 	Description string
 	Status      IssueStatus
+	Priority    IssuePriority
 	UpdatedAt   time.Time
 	ID          uuid.UUID
 }
@@ -458,6 +472,7 @@ func (q *Queries) UpdateIssue(ctx context.Context, arg UpdateIssueParams) (int64
 		arg.Title,
 		arg.Description,
 		arg.Status,
+		arg.Priority,
 		arg.UpdatedAt,
 		arg.ID,
 	)
