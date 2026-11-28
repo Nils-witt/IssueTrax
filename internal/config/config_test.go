@@ -97,6 +97,36 @@ func TestLoad_AuditSettings(t *testing.T) {
 	}
 }
 
+func TestLoad_VAPID(t *testing.T) {
+	setValidEnv(t)
+
+	cfg, err := config.Load(nil)
+	if err != nil || cfg.VAPIDPrivateKey != "" || cfg.VAPIDSubject != "" {
+		t.Fatalf("Load() without key = %+v, %v", cfg, err)
+	}
+
+	t.Setenv("ISSUETRAX_VAPID_PRIVATE_KEY", "key")
+
+	cfg, err = config.Load(nil)
+	if err != nil || cfg.VAPIDPrivateKey != "key" || cfg.VAPIDSubject != "https://trax.example" {
+		t.Fatalf("Load() with key = %+v, %v", cfg, err)
+	}
+
+	t.Setenv("ISSUETRAX_VAPID_SUBJECT", "mailto:ops@trax.example")
+
+	if cfg, err := config.Load(nil); err != nil || cfg.VAPIDSubject != "mailto:ops@trax.example" {
+		t.Fatalf("Load() with subject = %+v, %v", cfg, err)
+	}
+
+	t.Setenv("ISSUETRAX_VAPID_SUBJECT", "")
+	t.Setenv("ISSUETRAX_PUBLIC_URL", "http://localhost:5173")
+	t.Setenv("ISSUETRAX_DEV", "true")
+
+	if _, err := config.Load(nil); err == nil || !strings.Contains(err.Error(), "ISSUETRAX_VAPID_SUBJECT") {
+		t.Fatalf("Load() with http public URL = %v, want subject error", err)
+	}
+}
+
 func TestLoad_FlagsOverrideEnv(t *testing.T) {
 	setValidEnv(t)
 	t.Setenv("ISSUETRAX_ADDR", ":1")

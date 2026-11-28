@@ -104,6 +104,10 @@ func (s *IssueService) Create(
 
 	s.opts.notify(ctx, domain.Change{Kind: domain.ChangeIssue, Project: view.ProjectKey, Issue: view.Issue.Number})
 
+	if n, ok := domain.NewIssueNotification(domain.NotifyAssigned, actor, view.Issue.Assignees, view.Issue, view.ProjectKey); ok {
+		s.opts.notifyIssue(ctx, n)
+	}
+
 	return view, nil
 }
 
@@ -153,7 +157,10 @@ func (s *IssueService) List(
 func (s *IssueService) Update(
 	ctx context.Context, actor domain.UserID, key domain.ProjectKey, number int64, in port.UpdateIssueInput,
 ) (port.IssueView, error) {
+	// view is the issue after the update, previous a copy from before.
 	var view port.IssueView
+
+	var previous domain.Issue
 
 	err := s.repos.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		project, err := projectByKey(ctx, s.repos.Projects, key)
@@ -165,6 +172,9 @@ func (s *IssueService) Update(
 		if err != nil {
 			return fmt.Errorf("get issue %s-%d: %w", project.Key, number, err)
 		}
+
+		previous = issue
+		previous.Assignees = slices.Clone(issue.Assignees)
 
 		changes, err := s.changes(ctx, issue, in)
 		if err != nil {
@@ -200,8 +210,37 @@ func (s *IssueService) Update(
 	}
 
 	s.opts.notify(ctx, domain.Change{Kind: domain.ChangeIssue, Project: view.ProjectKey, Issue: view.Issue.Number})
+	s.opts.notifyIssue(ctx, updateNotifications(actor, previous, view)...)
 
 	return view, nil
+}
+
+// updateNotifications tells newly added assignees they were assigned and,
+// when the status changed, the other assignees and the creator about it.
+func updateNotifications(actor domain.UserID, before domain.Issue, after port.IssueView) []domain.IssueNotification {
+	var ns []domain.IssueNotification
+
+	issue := after.Issue
+	added := slices.DeleteFunc(slices.Clone(issue.Assignees), func(id domain.UserID) bool {
+		return slices.Contains(before.Assignees, id)
+	})
+
+	if n, ok := domain.NewIssueNotification(domain.NotifyAssigned, actor, added, issue, after.ProjectKey); ok {
+		ns = append(ns, n)
+	}
+
+	if issue.Status != before.Status {
+		involved := slices.DeleteFunc(append(slices.Clone(issue.Assignees), issue.CreatedBy), func(id domain.UserID) bool {
+			return slices.Contains(added, id)
+		})
+
+		if n, ok := domain.NewIssueNotification(domain.NotifyStatus, actor, involved, issue, after.ProjectKey); ok {
+			n.Status = issue.Status
+			ns = append(ns, n)
+		}
+	}
+
+	return ns
 }
 
 // changes turns in into domain changes, resolving tags and assignees. The

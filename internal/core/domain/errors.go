@@ -78,6 +78,7 @@ const (
 	CodeInvalidAPIKey           = "invalid_api_key"
 	CodeSessionRequired         = "session_required"
 	CodeAdminRequired           = "admin_required"
+	CodePushDisabled            = "push_disabled"
 )
 
 // Stable per-field validation codes, used in Error.Fields.
@@ -210,6 +211,7 @@ var (
 	ErrInvalidAPIKey     = &Error{kind: ErrUnauthenticated, Code: CodeInvalidAPIKey, Message: "invalid, expired or revoked api key"}
 	ErrSessionRequired   = &Error{kind: ErrForbidden, Code: CodeSessionRequired, Message: "this action requires a signed-in person, not an api key"}
 	ErrAdminRequired     = &Error{kind: ErrForbidden, Code: CodeAdminRequired, Message: "this action requires an administrator"}
+	ErrPushDisabled      = &Error{kind: ErrConflict, Code: CodePushDisabled, Message: "push notifications are not configured on this server"}
 )
 
 // NewValidationError returns an ErrInvalid error for the given field codes.

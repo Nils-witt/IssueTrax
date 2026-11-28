@@ -9,10 +9,12 @@ import Typography from '@mui/material/Typography';
 import { useTranslation } from 'react-i18next';
 import { Link, Outlet, useMatches } from 'react-router';
 import { signOut } from '../api/client';
+import { unsubscribeBeforeSignOut } from '../api/push';
 import { useMe, useVersion } from '../api/hooks';
 import { useLiveUpdates } from '../api/live';
 import { ErrorMessage } from '../components/ErrorMessage';
 import { Loading } from '../components/Loading';
+import { NotificationToggle } from '../components/NotificationToggle';
 import { languages, type Language } from '../i18n';
 
 /**
@@ -69,10 +71,11 @@ export function Layout() {
           </Select>
           {me.data && (
             <>
+              <NotificationToggle />
               <Typography variant="body2" title={me.data.email}>
                 {me.data.displayName}
               </Typography>
-              <Button size="small" color="inherit" onClick={() => void signOut()}>
+              <Button size="small" color="inherit" onClick={() => void unsubscribeBeforeSignOut().then(signOut)}>
                 {t('app.signOut')}
               </Button>
             </>

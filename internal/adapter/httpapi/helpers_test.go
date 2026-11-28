@@ -50,6 +50,16 @@ func (f *fakeIDP) EndSessionURL(idToken string) string {
 	return "https://idp.example/logout?id_token_hint=" + idToken
 }
 
+// fakePushSender enables push without sending anything.
+type fakePushSender struct{}
+
+// testVAPIDKey is the public key fakePushSender reports.
+const testVAPIDKey = "BPublicVapidKey"
+
+func (fakePushSender) PublicKey() string { return testVAPIDKey }
+
+func (fakePushSender) Send(context.Context, domain.PushSubscription, []byte) error { return nil }
+
 type testEnv struct {
 	srv    *httptest.Server
 	repos  service.Repositories
@@ -62,22 +72,23 @@ func newTestEnv(t *testing.T) *testEnv {
 
 	store := memory.NewStore()
 	repos := service.Repositories{
-		Tx:               store,
-		Projects:         memory.NewProjectRepository(store),
-		Issues:           memory.NewIssueRepository(store),
-		Tags:             memory.NewTagRepository(store),
-		Comments:         memory.NewCommentRepository(store),
-		Attachments:      memory.NewAttachmentRepository(store),
-		Storages:         memory.NewStorageRepository(store),
-		ItemTypes:        memory.NewItemTypeRepository(store),
-		Manufacturers:    memory.NewManufacturerRepository(store),
-		HardwareModels:   memory.NewHardwareModelRepository(store),
-		StorageItems:     memory.NewStorageItemRepository(store),
-		AssetTagCounters: memory.NewAssetTagCounterRepository(store),
-		Users:            memory.NewUserRepository(store),
-		Sessions:         memory.NewSessionRepository(store),
-		APIKeys:          memory.NewAPIKeyRepository(store),
-		Audit:            memory.NewAuditRepository(store),
+		Tx:                store,
+		Projects:          memory.NewProjectRepository(store),
+		Issues:            memory.NewIssueRepository(store),
+		Tags:              memory.NewTagRepository(store),
+		Comments:          memory.NewCommentRepository(store),
+		Attachments:       memory.NewAttachmentRepository(store),
+		Storages:          memory.NewStorageRepository(store),
+		ItemTypes:         memory.NewItemTypeRepository(store),
+		Manufacturers:     memory.NewManufacturerRepository(store),
+		HardwareModels:    memory.NewHardwareModelRepository(store),
+		StorageItems:      memory.NewStorageItemRepository(store),
+		AssetTagCounters:  memory.NewAssetTagCounterRepository(store),
+		Users:             memory.NewUserRepository(store),
+		Sessions:          memory.NewSessionRepository(store),
+		APIKeys:           memory.NewAPIKeyRepository(store),
+		Audit:             memory.NewAuditRepository(store),
+		PushSubscriptions: memory.NewPushSubscriptionRepository(store),
 	}
 
 	srv := httptest.NewUnstartedServer(nil)
@@ -102,6 +113,7 @@ func newTestEnv(t *testing.T) *testEnv {
 
 		ServiceAccounts: service.NewBotService(repos),
 		Audit:           service.NewAuditService(repos, 0),
+		Push:            service.NewPushService(repos, fakePushSender{}),
 		Changes:         changes,
 		Frontend: fstest.MapFS{
 			"index.html":    {Data: []byte("<html>spa</html>")},

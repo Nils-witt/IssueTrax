@@ -32,6 +32,13 @@ export interface Me extends User {
   admin: boolean;
 }
 
+/** GET /api/push: whether the server sends Web Push notifications. */
+export interface PushSettings {
+  enabled: boolean;
+  /** VAPID key for PushManager.subscribe (base64url); set when enabled. */
+  publicKey?: string;
+}
+
 export const auditActions = [
   'auth.login',
   'auth.login_failed',

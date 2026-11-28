@@ -80,6 +80,8 @@ var contract = []struct {
 	{name: "Audit/list pagination", run: testAuditPagination},
 	{name: "Audit/delete before", run: testAuditDeleteBefore},
 	{name: "Audit/rolled back with the transaction", run: testAuditRollback},
+	{name: "PushSubscriptions/save and list", run: testPushSubscriptionsList},
+	{name: "PushSubscriptions/take over and delete", run: testPushSubscriptionsTakeOverAndDelete},
 	{name: "Tx/commit and rollback", run: testTx},
 }
 

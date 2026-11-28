@@ -39,6 +39,8 @@ type Repositories struct {
 	Sessions         port.SessionRepository
 	APIKeys          port.APIKeyRepository
 	Audit            port.AuditRepository
+	// PushSubscriptions stores the browsers' Web Push subscriptions.
+	PushSubscriptions port.PushSubscriptionRepository
 }
 
 // Option customizes a service.
@@ -49,6 +51,7 @@ type options struct {
 	newID      func() uuid.UUID
 	adminGroup string
 	changes    port.ChangeNotifier
+	issues     port.IssueNotifier
 	// assetTagPrefix starts proposed asset tags when no type in the chain
 	// has a prefix.
 	assetTagPrefix string
@@ -76,6 +79,13 @@ func WithChangeNotifier(n port.ChangeNotifier) Option {
 	return func(o *options) { o.changes = n }
 }
 
+// WithIssueNotifier hands notifications about issues (assignments, status
+// changes, comments) to n once committed, so the people involved hear
+// about them. Without it, nobody is notified.
+func WithIssueNotifier(n port.IssueNotifier) Option {
+	return func(o *options) { o.issues = n }
+}
+
 // WithAssetTagPrefix sets the prefix proposed asset tags start with when
 // neither an item's type nor any of its ancestors has one. Without it,
 // such tags are plain numbers.
@@ -88,6 +98,18 @@ func WithAssetTagPrefix(prefix string) Option {
 func (o options) notify(ctx context.Context, change domain.Change) {
 	if o.changes != nil {
 		o.changes.Notify(ctx, change)
+	}
+}
+
+// notifyIssue hands notifications to the issue notifier. Like notify, call
+// it only after the transaction succeeded.
+func (o options) notifyIssue(ctx context.Context, ns ...domain.IssueNotification) {
+	if o.issues == nil {
+		return
+	}
+
+	for _, n := range ns {
+		o.issues.NotifyIssue(ctx, n)
 	}
 }
 

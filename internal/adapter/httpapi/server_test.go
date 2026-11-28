@@ -33,6 +33,7 @@ func TestNewHandler_RejectsBadConfig(t *testing.T) {
 
 		ServiceAccounts: service.NewBotService(service.Repositories{Tx: store}),
 		Audit:           service.NewAuditService(service.Repositories{Tx: store}, 0),
+		Push:            service.NewPushService(service.Repositories{Tx: store}, nil),
 		Changes:         changefeed.New(),
 		Frontend:        fstest.MapFS{"index.html": {Data: []byte("x")}},
 		Logger:          slog.New(slog.DiscardHandler),

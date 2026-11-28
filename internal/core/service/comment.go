@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"nilswitt.dev/issuetrax/internal/core/domain"
 	"nilswitt.dev/issuetrax/internal/core/port"
@@ -41,10 +42,15 @@ func (s *CommentService) List(ctx context.Context, key domain.ProjectKey, number
 func (s *CommentService) Create(
 	ctx context.Context, actor domain.UserID, key domain.ProjectKey, number int64, body string,
 ) (port.CommentView, error) {
-	var comment domain.Comment
+	var (
+		comment domain.Comment
+		issue   domain.Issue
+	)
 
 	err := s.repos.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		issue, err := editableIssue(ctx, s.repos, key, number)
+		var err error
+
+		issue, err = editableIssue(ctx, s.repos, key, number)
 		if err != nil {
 			return err
 		}
@@ -68,6 +74,11 @@ func (s *CommentService) Create(
 	}
 
 	s.notifyComments(ctx, key, number)
+
+	involved := append(slices.Clone(issue.Assignees), issue.CreatedBy)
+	if n, ok := domain.NewIssueNotification(domain.NotifyComment, actor, involved, issue, domain.NormalizeProjectKey(string(key))); ok {
+		s.opts.notifyIssue(ctx, n.WithExcerpt(comment.Body))
+	}
 
 	return s.view(ctx, comment)
 }

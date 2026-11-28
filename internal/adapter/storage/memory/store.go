@@ -51,26 +51,30 @@ type data struct {
 	sessions         map[string]domain.Session
 	apiKeys          map[domain.APIKeyID]domain.APIKey
 	audit            []domain.AuditEntry
+	// pushSubscriptions is keyed by endpoint; values are replaced, never
+	// changed in place.
+	pushSubscriptions map[string]domain.PushSubscription
 }
 
 // NewStore returns an empty Store.
 func NewStore() *Store {
 	return &Store{data: data{
-		projects:         map[domain.ProjectID]domain.Project{},
-		nextNumber:       map[domain.ProjectID]int64{},
-		issues:           map[domain.IssueID]domain.Issue{},
-		tags:             map[domain.TagID]domain.Tag{},
-		comments:         map[domain.CommentID]domain.Comment{},
-		attachments:      map[domain.AttachmentID]storedAttachment{},
-		storages:         map[domain.StorageID]domain.Storage{},
-		itemTypes:        map[domain.ItemTypeID]domain.ItemType{},
-		storageItems:     map[domain.StorageItemID]domain.StorageItem{},
-		manufacturers:    map[domain.ManufacturerID]domain.Manufacturer{},
-		hardwareModels:   map[domain.HardwareModelID]domain.HardwareModel{},
-		assetTagCounters: map[string]int64{},
-		users:            map[domain.UserID]domain.User{},
-		sessions:         map[string]domain.Session{},
-		apiKeys:          map[domain.APIKeyID]domain.APIKey{},
+		projects:          map[domain.ProjectID]domain.Project{},
+		nextNumber:        map[domain.ProjectID]int64{},
+		issues:            map[domain.IssueID]domain.Issue{},
+		tags:              map[domain.TagID]domain.Tag{},
+		comments:          map[domain.CommentID]domain.Comment{},
+		attachments:       map[domain.AttachmentID]storedAttachment{},
+		storages:          map[domain.StorageID]domain.Storage{},
+		itemTypes:         map[domain.ItemTypeID]domain.ItemType{},
+		storageItems:      map[domain.StorageItemID]domain.StorageItem{},
+		manufacturers:     map[domain.ManufacturerID]domain.Manufacturer{},
+		hardwareModels:    map[domain.HardwareModelID]domain.HardwareModel{},
+		assetTagCounters:  map[string]int64{},
+		users:             map[domain.UserID]domain.User{},
+		sessions:          map[string]domain.Session{},
+		apiKeys:           map[domain.APIKeyID]domain.APIKey{},
+		pushSubscriptions: map[string]domain.PushSubscription{},
 	}}
 }
 
@@ -108,22 +112,23 @@ func (d data) clone() data {
 	}
 
 	return data{
-		projects:         maps.Clone(d.projects),
-		nextNumber:       maps.Clone(d.nextNumber),
-		issues:           issues,
-		tags:             maps.Clone(d.tags),
-		comments:         maps.Clone(d.comments),
-		attachments:      maps.Clone(d.attachments),
-		storages:         maps.Clone(d.storages),
-		itemTypes:        maps.Clone(d.itemTypes),
-		storageItems:     maps.Clone(d.storageItems),
-		manufacturers:    maps.Clone(d.manufacturers),
-		hardwareModels:   maps.Clone(d.hardwareModels),
-		assetTagCounters: maps.Clone(d.assetTagCounters),
-		users:            maps.Clone(d.users),
-		sessions:         maps.Clone(d.sessions),
-		apiKeys:          maps.Clone(d.apiKeys),
-		audit:            slices.Clone(d.audit),
+		projects:          maps.Clone(d.projects),
+		nextNumber:        maps.Clone(d.nextNumber),
+		issues:            issues,
+		tags:              maps.Clone(d.tags),
+		comments:          maps.Clone(d.comments),
+		attachments:       maps.Clone(d.attachments),
+		storages:          maps.Clone(d.storages),
+		itemTypes:         maps.Clone(d.itemTypes),
+		storageItems:      maps.Clone(d.storageItems),
+		manufacturers:     maps.Clone(d.manufacturers),
+		hardwareModels:    maps.Clone(d.hardwareModels),
+		assetTagCounters:  maps.Clone(d.assetTagCounters),
+		users:             maps.Clone(d.users),
+		sessions:          maps.Clone(d.sessions),
+		apiKeys:           maps.Clone(d.apiKeys),
+		audit:             slices.Clone(d.audit),
+		pushSubscriptions: maps.Clone(d.pushSubscriptions),
 	}
 }
 

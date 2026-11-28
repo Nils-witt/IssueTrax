@@ -153,6 +153,17 @@ export const en = {
     archivedBanner: 'This issue is archived and read-only.',
     unarchive: 'Unarchive',
   },
+  notifications: {
+    enable: 'Turn on notifications',
+    disable: 'Turn off notifications',
+    blocked: 'Notifications are blocked for this site in your browser settings.',
+    failed: 'Could not change notifications.',
+    // Texts of push notifications; the notification's title is "<key>: <issue title>".
+    assigned: 'Assigned to you by {{actor}}.',
+    status: 'Status set to {{status}} by {{actor}}.',
+    comment: '{{actor}} commented: {{excerpt}}',
+    someone: 'Someone',
+  },
   status: {
     draft: 'Draft',
     open: 'Open',
@@ -477,6 +488,7 @@ export const en = {
     plainFallback: 'This text uses Markdown the visual editor cannot show, so it is edited as plain Markdown.',
   },
   errors: {
+    push_disabled: 'Push notifications are not set up on this server.',
     validation_failed: 'Please check the highlighted fields.',
     project_not_found: 'Project not found.',
     issue_not_found: 'Issue not found.',

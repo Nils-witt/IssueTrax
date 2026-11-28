@@ -305,6 +305,15 @@ type Project struct {
 	UpdatedAt       time.Time
 }
 
+type PushSubscription struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Endpoint  string
+	P256dh    []byte
+	Auth      []byte
+	CreatedAt time.Time
+}
+
 type Session struct {
 	TokenHash []byte
 	UserID    uuid.UUID

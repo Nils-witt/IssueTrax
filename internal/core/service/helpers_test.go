@@ -36,6 +36,32 @@ type fixture struct {
 	users       *service.UserService
 	// changes records every change the services announced.
 	changes *changeRecorder
+	// notes records every issue notification the services handed out.
+	notes *notificationRecorder
+}
+
+// notificationRecorder is a port.IssueNotifier that remembers what it was told.
+type notificationRecorder struct {
+	mu   sync.Mutex
+	seen []domain.IssueNotification
+}
+
+func (r *notificationRecorder) NotifyIssue(_ context.Context, n domain.IssueNotification) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.seen = append(r.seen, n)
+}
+
+// take returns the recorded notifications and forgets them.
+func (r *notificationRecorder) take() []domain.IssueNotification {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	seen := r.seen
+	r.seen = nil
+
+	return seen
 }
 
 // changeRecorder is a port.ChangeNotifier that remembers what it was told.
@@ -67,34 +93,37 @@ func newFixture(t *testing.T) *fixture {
 
 	store := memory.NewStore()
 	repos := service.Repositories{
-		Tx:               store,
-		Projects:         memory.NewProjectRepository(store),
-		Issues:           memory.NewIssueRepository(store),
-		Tags:             memory.NewTagRepository(store),
-		Comments:         memory.NewCommentRepository(store),
-		Attachments:      memory.NewAttachmentRepository(store),
-		Storages:         memory.NewStorageRepository(store),
-		ItemTypes:        memory.NewItemTypeRepository(store),
-		Manufacturers:    memory.NewManufacturerRepository(store),
-		HardwareModels:   memory.NewHardwareModelRepository(store),
-		StorageItems:     memory.NewStorageItemRepository(store),
-		AssetTagCounters: memory.NewAssetTagCounterRepository(store),
-		Users:            memory.NewUserRepository(store),
-		Sessions:         memory.NewSessionRepository(store),
-		APIKeys:          memory.NewAPIKeyRepository(store),
-		Audit:            memory.NewAuditRepository(store),
+		Tx:                store,
+		Projects:          memory.NewProjectRepository(store),
+		Issues:            memory.NewIssueRepository(store),
+		Tags:              memory.NewTagRepository(store),
+		Comments:          memory.NewCommentRepository(store),
+		Attachments:       memory.NewAttachmentRepository(store),
+		Storages:          memory.NewStorageRepository(store),
+		ItemTypes:         memory.NewItemTypeRepository(store),
+		Manufacturers:     memory.NewManufacturerRepository(store),
+		HardwareModels:    memory.NewHardwareModelRepository(store),
+		StorageItems:      memory.NewStorageItemRepository(store),
+		AssetTagCounters:  memory.NewAssetTagCounterRepository(store),
+		Users:             memory.NewUserRepository(store),
+		Sessions:          memory.NewSessionRepository(store),
+		APIKeys:           memory.NewAPIKeyRepository(store),
+		Audit:             memory.NewAuditRepository(store),
+		PushSubscriptions: memory.NewPushSubscriptionRepository(store),
 	}
 	clock := service.WithClock(func() time.Time { return testNow })
 	changes := &changeRecorder{}
 	notify := service.WithChangeNotifier(changes)
 	prefix := service.WithAssetTagPrefix("INV-")
+	notes := &notificationRecorder{}
+	notifyIssues := service.WithIssueNotifier(notes)
 
 	return &fixture{
 		repos:       repos,
 		projects:    service.NewProjectService(repos, clock, notify),
-		issues:      service.NewIssueService(repos, clock, notify),
+		issues:      service.NewIssueService(repos, clock, notify, notifyIssues),
 		tags:        service.NewTagService(repos, clock, notify),
-		comments:    service.NewCommentService(repos, clock, notify),
+		comments:    service.NewCommentService(repos, clock, notify, notifyIssues),
 		attachments: service.NewAttachmentService(repos, clock, notify),
 		storages:    service.NewStorageService(repos, clock, notify),
 		itemTypes:   service.NewItemTypeService(repos, clock, notify, prefix),
@@ -103,6 +132,7 @@ func newFixture(t *testing.T) *fixture {
 		models:      service.NewHardwareModelService(repos, clock, notify),
 		users:       service.NewUserService(repos),
 		changes:     changes,
+		notes:       notes,
 	}
 }
 

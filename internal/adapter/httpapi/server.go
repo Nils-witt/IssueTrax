@@ -44,6 +44,8 @@ type Config struct {
 	ServiceAccounts port.ServiceAccountService
 	// Audit reads the audit log (admins only).
 	Audit port.AuditService
+	// Push manages the Web Push subscriptions of browsers.
+	Push port.PushService
 	// Changes feeds /api/events, the WebSocket that tells clients what to reload.
 	Changes port.ChangeFeed
 	// Frontend contains the built SPA with index.html at its root.
@@ -78,6 +80,7 @@ type Handler struct {
 	users          port.UserService
 	accounts       port.ServiceAccountService
 	audit          port.AuditService
+	push           port.PushService
 	changes        port.ChangeFeed
 	logger         *slog.Logger
 	cookies        cookies
@@ -112,6 +115,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		users:          cfg.Users,
 		accounts:       cfg.ServiceAccounts,
 		audit:          cfg.Audit,
+		push:           cfg.Push,
 		changes:        cfg.Changes,
 		logger:         cfg.Logger,
 		cookies:        cookies{secure: !cfg.InsecureCookies, key: cfg.CookieKey},
@@ -159,6 +163,9 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	mux.Handle("DELETE /api/service-accounts/{id}/keys/{keyId}", h.sessionOnly(h.revokeAPIKey))
 	mux.Handle("GET /api/audit-log", h.sessionOnly(h.listAuditLog))
 	mux.Handle("GET /api/events", h.authed(h.events))
+	mux.Handle("GET /api/push", h.authed(h.pushSettings))
+	mux.Handle("POST /api/push/subscriptions", h.sessionOnly(h.subscribePush))
+	mux.Handle("DELETE /api/push/subscriptions", h.sessionOnly(h.unsubscribePush))
 	mux.Handle("GET /api/projects", h.authed(h.listProjects))
 	mux.Handle("POST /api/projects", h.authed(h.createProject))
 	mux.Handle("GET /api/projects/{key}", h.authed(h.getProject))
@@ -210,7 +217,7 @@ func (c Config) missingDependency() bool {
 	// Only interface values: a nil pointer in an any is not == nil.
 	services := []any{
 		c.Auth, c.Projects, c.Issues, c.Tags, c.Comments, c.Attachments, c.Storages, c.ItemTypes, c.StorageItems,
-		c.Manufacturers, c.HardwareModels, c.Users, c.ServiceAccounts, c.Audit, c.Changes,
+		c.Manufacturers, c.HardwareModels, c.Users, c.ServiceAccounts, c.Audit, c.Push, c.Changes,
 	}
 
 	return c.Logger == nil || slices.Contains(services, nil)

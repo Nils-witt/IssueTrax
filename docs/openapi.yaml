@@ -95,6 +95,13 @@ tags:
   - name: service-accounts
   - name: audit
   - name: events
+  - name: push
+    description: |
+      Web Push notifications. Once a browser subscribes, its user is told
+      when they are assigned to an issue, and — as an assignee or the
+      creator — when its status changes or someone comments. Nobody is
+      notified about their own changes. Messages are encrypted JSON
+      (`PushMessage`) for the app's service worker.
 
 paths:
   /auth/login:
@@ -253,6 +260,59 @@ paths:
           description: The `Origin` is neither the server's host nor the public URL.
         "426":
           description: Not a WebSocket handshake.
+
+  /api/push:
+    get:
+      tags: [push]
+      summary: Web Push settings
+      description: Whether the server sends push notifications and the VAPID key to subscribe with (`PushManager.subscribe({applicationServerKey})`).
+      responses:
+        "200":
+          description: Settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PushSettings" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /api/push/subscriptions:
+    post:
+      tags: [push]
+      summary: Subscribe this browser
+      description: |
+        Stores the browser's `PushSubscription.toJSON()` for the signed-in
+        person. A browser has one subscription: subscribing again (also as
+        someone else) replaces it. Only endpoints of the browsers' push
+        services (FCM, Mozilla, Apple, Windows) are accepted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PushSubscription" }
+      responses:
+        "204": { description: Subscribed. }
+        "400": { $ref: "#/components/responses/InvalidJSON" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/SessionRequired" }
+        "409":
+          description: "`push_disabled`: the server has no VAPID key configured."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422": { $ref: "#/components/responses/Validation" }
+    delete:
+      tags: [push]
+      summary: Unsubscribe a browser
+      description: Removes the caller's subscription with the endpoint. Unknown endpoints are ignored.
+      parameters:
+        - name: endpoint
+          in: query
+          required: true
+          schema: { type: string, format: uri }
+      responses:
+        "204": { description: Unsubscribed (or was not subscribed). }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/SessionRequired" }
+        "422": { $ref: "#/components/responses/Validation" }
 
   /api/users:
     get:
@@ -1680,6 +1740,40 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    PushSettings:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+        publicKey:
+          type: string
+          description: VAPID public key, base64url (uncompressed P-256 point). Absent when disabled.
+    PushSubscription:
+      type: object
+      required: [endpoint, keys]
+      properties:
+        endpoint: { type: string, format: uri, maxLength: 2048 }
+        expirationTime:
+          type: [number, "null"]
+          description: Sent by browsers; ignored.
+        keys:
+          type: object
+          required: [p256dh, auth]
+          properties:
+            p256dh: { type: string, description: "Browser public key, base64url." }
+            auth: { type: string, description: "16-byte authentication secret, base64url." }
+    PushMessage:
+      type: object
+      description: Decrypted payload of a push message (for the service worker).
+      required: [kind, key, title, url]
+      properties:
+        kind: { type: string, enum: [assigned, status, comment] }
+        key: { type: string, examples: [TRAX-42] }
+        title: { type: string, description: "Issue title, at most 200 characters." }
+        actor: { type: string, description: Display name of who made the change. }
+        status: { $ref: "#/components/schemas/IssueStatus" }
+        excerpt: { type: string, description: "`comment`: start of the comment, at most 200 characters." }
+        url: { type: string, description: "App path of the issue.", examples: [/p/TRAX/issues/42] }
     Error:
       type: object
       required: [error]

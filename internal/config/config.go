@@ -48,6 +48,13 @@ type Config struct {
 	// AssetTagPrefix starts proposed asset tags of items whose type chain
 	// sets no prefix.
 	AssetTagPrefix string
+	// VAPIDPrivateKey signs Web Push requests (secret, base64url P-256
+	// scalar from `issuetrax vapid-keygen`). Empty disables push
+	// notifications.
+	VAPIDPrivateKey string
+	// VAPIDSubject is the mailto: or https: contact push services see;
+	// it defaults to PublicURL.
+	VAPIDSubject string
 	// Dev relaxes cookie security for http://localhost development.
 	Dev bool
 }
@@ -79,6 +86,8 @@ func Load(args []string) (Config, error) {
 		"days to keep audit log entries, 0 keeps them forever (env ISSUETRAX_AUDIT_RETENTION_DAYS)")
 	tagPrefix := fs.String("asset-tag-prefix", envOrDefault("ISSUETRAX_ASSET_TAG_PREFIX", "INV-"),
 		"prefix of proposed asset tags when no item type sets one (env ISSUETRAX_ASSET_TAG_PREFIX)")
+	vapidSubject := fs.String("vapid-subject", os.Getenv("ISSUETRAX_VAPID_SUBJECT"),
+		"mailto: or https: contact for Web Push services, defaults to the public URL (env ISSUETRAX_VAPID_SUBJECT)")
 	dev := fs.String("dev", envOrDefault("ISSUETRAX_DEV", "false"), "development mode: cookies without Secure for http://localhost (env ISSUETRAX_DEV)")
 
 	if err := fs.Parse(args); err != nil {
@@ -92,6 +101,7 @@ func Load(args []string) (Config, error) {
 		OIDCClientID:   *clientID,
 		OIDCAdminGroup: strings.TrimSpace(*adminGroup),
 		AssetTagPrefix: strings.TrimSpace(*tagPrefix),
+		VAPIDSubject:   strings.TrimSpace(*vapidSubject),
 	}
 
 	var errs []error
@@ -134,6 +144,7 @@ func Load(args []string) (Config, error) {
 	cfg.CookieKey = []byte(cookieKey)
 
 	errs = append(errs, cfg.validateAuth()...)
+	errs = append(errs, cfg.loadVAPID()...)
 
 	if cfg.Addr == "" {
 		errs = append(errs, errors.New("addr must not be empty"))
@@ -191,6 +202,31 @@ func (c Config) validatePublicURL() error {
 		return errors.New("ISSUETRAX_DEV=true is only allowed with a http://localhost public URL")
 	case !c.Dev && u.Scheme != "https":
 		return errors.New("ISSUETRAX_PUBLIC_URL must use https (set ISSUETRAX_DEV=true for local http)")
+	}
+
+	return nil
+}
+
+// loadVAPID reads the Web Push key and, when push is enabled, defaults
+// the subject to the public URL and checks it.
+func (c *Config) loadVAPID() []error {
+	key, err := secret("ISSUETRAX_VAPID_PRIVATE_KEY")
+	if err != nil {
+		return []error{err}
+	}
+
+	c.VAPIDPrivateKey = key
+	if key == "" {
+		return nil
+	}
+
+	if c.VAPIDSubject == "" {
+		c.VAPIDSubject = c.PublicURL
+	}
+
+	if !strings.HasPrefix(c.VAPIDSubject, "mailto:") && !strings.HasPrefix(c.VAPIDSubject, "https://") {
+		return []error{fmt.Errorf(
+			"ISSUETRAX_VAPID_SUBJECT %q must be a mailto: or https: URL (required when the public URL is not https)", c.VAPIDSubject)}
 	}
 
 	return nil

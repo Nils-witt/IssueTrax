@@ -19,9 +19,12 @@ import (
 	"nilswitt.dev/issuetrax/frontend"
 	"nilswitt.dev/issuetrax/internal/adapter/changefeed"
 	"nilswitt.dev/issuetrax/internal/adapter/httpapi"
+	"nilswitt.dev/issuetrax/internal/adapter/notifyqueue"
 	"nilswitt.dev/issuetrax/internal/adapter/oidc"
 	"nilswitt.dev/issuetrax/internal/adapter/storage/postgres"
+	"nilswitt.dev/issuetrax/internal/adapter/webpush"
 	"nilswitt.dev/issuetrax/internal/config"
+	"nilswitt.dev/issuetrax/internal/core/port"
 	"nilswitt.dev/issuetrax/internal/core/service"
 	"nilswitt.dev/issuetrax/internal/version"
 )
@@ -43,32 +46,72 @@ func main() {
 		return
 	}
 
+	if len(os.Args) > 1 && os.Args[1] == "vapid-keygen" {
+		if err := vapidKeygen(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+
+		return
+	}
+
 	if err := run(os.Args[1:]); err != nil {
 		slog.Error("issuetrax exited with error", slog.Any("error", err))
 		os.Exit(1)
 	}
 }
 
+// notificationQueueSize is how many issue notifications may wait for
+// delivery before new ones are dropped.
+const notificationQueueSize = 256
+
+// vapidKeygen prints a new VAPID key pair for ISSUETRAX_VAPID_PRIVATE_KEY.
+func vapidKeygen() error {
+	private, public, err := webpush.GenerateKey()
+	if err != nil {
+		return err
+	}
+
+	fmt.Printf("ISSUETRAX_VAPID_PRIVATE_KEY=%s\n# public key (served to browsers): %s\n", private, public)
+
+	return nil
+}
+
+// newPushSender returns the Web Push sender, or nil when push is not configured.
+func newPushSender(cfg config.Config) (port.PushSender, error) {
+	if cfg.VAPIDPrivateKey == "" {
+		return nil, nil //nolint:nilnil // nil sender means push is disabled
+	}
+
+	sender, err := webpush.New(webpush.Config{PrivateKey: cfg.VAPIDPrivateKey, Subject: cfg.VAPIDSubject})
+	if err != nil {
+		return nil, fmt.Errorf("ISSUETRAX_VAPID_PRIVATE_KEY: %w", err)
+	}
+
+	return sender, nil
+}
+
 // wire builds the application graph: driven adapters -> core services ->
 // driving adapters.
-func wire(ctx context.Context, cfg config.Config, db *postgres.DB, logger *slog.Logger) (http.Handler, cleaner, error) {
+func wire(ctx context.Context, cfg config.Config, db *postgres.DB, logger *slog.Logger) (http.Handler, background, error) {
 	repos := service.Repositories{
-		Tx:               db,
-		Projects:         postgres.NewProjectRepository(db),
-		Issues:           postgres.NewIssueRepository(db),
-		Tags:             postgres.NewTagRepository(db),
-		Comments:         postgres.NewCommentRepository(db),
-		Attachments:      postgres.NewAttachmentRepository(db),
-		Storages:         postgres.NewStorageRepository(db),
-		ItemTypes:        postgres.NewItemTypeRepository(db),
-		Manufacturers:    postgres.NewManufacturerRepository(db),
-		HardwareModels:   postgres.NewHardwareModelRepository(db),
-		StorageItems:     postgres.NewStorageItemRepository(db),
-		AssetTagCounters: postgres.NewAssetTagCounterRepository(db),
-		Users:            postgres.NewUserRepository(db),
-		Sessions:         postgres.NewSessionRepository(db),
-		APIKeys:          postgres.NewAPIKeyRepository(db),
-		Audit:            postgres.NewAuditRepository(db),
+		Tx:                db,
+		Projects:          postgres.NewProjectRepository(db),
+		Issues:            postgres.NewIssueRepository(db),
+		Tags:              postgres.NewTagRepository(db),
+		Comments:          postgres.NewCommentRepository(db),
+		Attachments:       postgres.NewAttachmentRepository(db),
+		Storages:          postgres.NewStorageRepository(db),
+		ItemTypes:         postgres.NewItemTypeRepository(db),
+		Manufacturers:     postgres.NewManufacturerRepository(db),
+		HardwareModels:    postgres.NewHardwareModelRepository(db),
+		StorageItems:      postgres.NewStorageItemRepository(db),
+		AssetTagCounters:  postgres.NewAssetTagCounterRepository(db),
+		Users:             postgres.NewUserRepository(db),
+		Sessions:          postgres.NewSessionRepository(db),
+		APIKeys:           postgres.NewAPIKeyRepository(db),
+		Audit:             postgres.NewAuditRepository(db),
+		PushSubscriptions: postgres.NewPushSubscriptionRepository(db),
 	}
 
 	idp, err := oidc.New(ctx, oidc.Config{
@@ -79,7 +122,7 @@ func wire(ctx context.Context, cfg config.Config, db *postgres.DB, logger *slog.
 		PostLogoutRedirectURL: cfg.PublicURL + "/",
 	})
 	if err != nil {
-		return nil, cleaner{}, err
+		return nil, background{}, err
 	}
 
 	if cfg.OIDCAdminGroup == "" {
@@ -92,20 +135,35 @@ func wire(ctx context.Context, cfg config.Config, db *postgres.DB, logger *slog.
 	notify := service.WithChangeNotifier(changes)
 	tagPrefix := service.WithAssetTagPrefix(cfg.AssetTagPrefix)
 
+	// Issue and comment changes queue notifications for the people
+	// involved; the queue delivers them as Web Push messages.
+	sender, err := newPushSender(cfg)
+	if err != nil {
+		return nil, background{}, err
+	}
+
+	if sender == nil {
+		logger.InfoContext(ctx, "ISSUETRAX_VAPID_PRIVATE_KEY is not set; push notifications are disabled")
+	}
+
+	push := service.NewPushService(repos, sender)
+	notifications := notifyqueue.New(notificationQueueSize, logger)
+	notifyIssues := service.WithIssueNotifier(notifications)
+
 	auth := service.NewAuthService(repos, idp, service.WithAdminGroup(cfg.OIDCAdminGroup))
 	audit := service.NewAuditService(repos, cfg.AuditRetention)
 
 	dist, err := fs.Sub(frontend.DistFS, "dist")
 	if err != nil {
-		return nil, cleaner{}, fmt.Errorf("open embedded frontend: %w", err)
+		return nil, background{}, fmt.Errorf("open embedded frontend: %w", err)
 	}
 
 	handler, err := httpapi.NewHandler(httpapi.Config{
 		Auth:            auth,
 		Projects:        service.NewProjectService(repos, notify),
-		Issues:          service.NewIssueService(repos, notify),
+		Issues:          service.NewIssueService(repos, notify, notifyIssues),
 		Tags:            service.NewTagService(repos, notify),
-		Comments:        service.NewCommentService(repos, notify),
+		Comments:        service.NewCommentService(repos, notify, notifyIssues),
 		Attachments:     service.NewAttachmentService(repos, notify),
 		Storages:        service.NewStorageService(repos, notify),
 		ItemTypes:       service.NewItemTypeService(repos, notify, tagPrefix),
@@ -115,6 +173,7 @@ func wire(ctx context.Context, cfg config.Config, db *postgres.DB, logger *slog.
 		Users:           service.NewUserService(repos),
 		ServiceAccounts: service.NewBotService(repos),
 		Audit:           audit,
+		Push:            push,
 		Changes:         changes,
 		Frontend:        dist,
 		OpenAPISpec:     docs.OpenAPI,
@@ -124,27 +183,37 @@ func wire(ctx context.Context, cfg config.Config, db *postgres.DB, logger *slog.
 		InsecureCookies: cfg.Dev,
 	})
 	if err != nil {
-		return nil, cleaner{}, fmt.Errorf("build http handler: %w", err)
+		return nil, background{}, fmt.Errorf("build http handler: %w", err)
 	}
 
-	return handler, cleaner{auth: auth, audit: audit}, nil
+	return handler, background{auth: auth, audit: audit, notifications: notifications, push: push}, nil
 }
 
-// cleaner holds the services with periodic cleanup work.
-type cleaner struct {
-	auth  *service.AuthService
-	audit *service.AuditService
+// background holds the work that runs beside the HTTP server: periodic
+// cleanups and notification delivery.
+type background struct {
+	auth          *service.AuthService
+	audit         *service.AuditService
+	notifications *notifyqueue.Queue
+	push          *service.PushService
 }
 
-// run deletes expired sessions and audit entries now and then every hour
-// until ctx is done.
-func (c cleaner) run(ctx context.Context, logger *slog.Logger) {
+// run delivers notifications and runs the cleanups until ctx is done.
+func (b background) run(ctx context.Context, logger *slog.Logger) {
+	go b.notifications.Run(ctx, b.push)
+
+	b.cleanup(ctx, logger)
+}
+
+// cleanup deletes expired sessions and audit entries now and then every
+// hour until ctx is done.
+func (b background) cleanup(ctx context.Context, logger *slog.Logger) {
 	ticker := time.NewTicker(cleanupInterval)
 	defer ticker.Stop()
 
 	for {
-		logCleanup(ctx, logger, "sessions", c.auth.DeleteExpiredSessions)
-		logCleanup(ctx, logger, "audit entries", c.audit.DeleteExpired)
+		logCleanup(ctx, logger, "sessions", b.auth.DeleteExpiredSessions)
+		logCleanup(ctx, logger, "audit entries", b.audit.DeleteExpired)
 
 		select {
 		case <-ctx.Done():
@@ -192,12 +261,12 @@ func run(args []string) error {
 	}
 	defer db.Close()
 
-	handler, cleanup, err := wire(ctx, cfg, db, logger)
+	handler, bg, err := wire(ctx, cfg, db, logger)
 	if err != nil {
 		return err
 	}
 
-	go cleanup.run(ctx, logger)
+	go bg.run(ctx, logger)
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,

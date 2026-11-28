@@ -153,6 +153,16 @@ export const de: Messages = {
     archivedBanner: 'Dieses Ticket ist archiviert und schreibgeschützt.',
     unarchive: 'Aus Archiv holen',
   },
+  notifications: {
+    enable: 'Benachrichtigungen einschalten',
+    disable: 'Benachrichtigungen ausschalten',
+    blocked: 'Benachrichtigungen sind für diese Seite in den Browser-Einstellungen blockiert.',
+    failed: 'Benachrichtigungen konnten nicht geändert werden.',
+    assigned: 'Zugewiesen von {{actor}}.',
+    status: 'Status von {{actor}} auf „{{status}}“ gesetzt.',
+    comment: 'Kommentar von {{actor}}: {{excerpt}}',
+    someone: 'Jemand',
+  },
   status: {
     draft: 'Entwurf',
     open: 'Offen',
@@ -477,6 +487,7 @@ export const de: Messages = {
     plainFallback: 'Dieser Text enthält Markdown, das der visuelle Editor nicht darstellen kann, und wird daher als reines Markdown bearbeitet.',
   },
   errors: {
+    push_disabled: 'Push-Benachrichtigungen sind auf diesem Server nicht eingerichtet.',
     validation_failed: 'Bitte die markierten Felder prüfen.',
     project_not_found: 'Projekt nicht gefunden.',
     issue_not_found: 'Ticket nicht gefunden.',
