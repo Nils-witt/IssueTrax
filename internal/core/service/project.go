@@ -62,8 +62,10 @@ func (s *ProjectService) Get(ctx context.Context, key domain.ProjectKey) (domain
 }
 
 // List returns one page of projects ordered by name.
-func (s *ProjectService) List(ctx context.Context, page domain.PageRequest) (domain.Page[domain.Project], error) {
-	projects, err := s.repos.Projects.List(ctx, page)
+func (s *ProjectService) List(
+	ctx context.Context, access domain.ProjectAccess, page domain.PageRequest,
+) (domain.Page[domain.Project], error) {
+	projects, err := s.repos.Projects.List(ctx, access, page)
 	if err != nil {
 		return domain.Page[domain.Project]{}, fmt.Errorf("list projects: %w", err)
 	}

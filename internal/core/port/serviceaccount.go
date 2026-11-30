@@ -11,17 +11,26 @@ import (
 // ("bot-<name>" users) and their API keys. Changes are made by people: an
 // actor that is itself a service account gets domain.ErrSessionRequired.
 type ServiceAccountService interface {
-	// List returns all service accounts ordered by display name.
-	List(ctx context.Context) ([]domain.User, error)
-	// Create adds the service account "bot-<name>". A taken name returns
-	// domain.ErrServiceAccountNameTaken.
-	Create(ctx context.Context, actor domain.User, name string) (domain.User, error)
+	// List returns all service accounts with their grants, ordered by
+	// display name.
+	List(ctx context.Context) ([]domain.ServiceAccount, error)
+	// Create adds the service account "bot-<name>" with an empty grant. A
+	// taken name returns domain.ErrServiceAccountNameTaken.
+	Create(ctx context.Context, actor domain.User, name string) (domain.ServiceAccount, error)
+	// SetGrant replaces what account may do. Every listed project must
+	// exist (else a validation error with "projects.<i>": FieldUnknown).
+	// Keys granted more than the new grant keep their grant but are
+	// limited by it.
+	SetGrant(ctx context.Context, actor domain.User, account domain.UserID, grant domain.Grant) (domain.ServiceAccount, error)
 	// ListKeys returns the keys (without tokens) of a service account,
 	// newest first.
 	ListKeys(ctx context.Context, account domain.UserID) ([]domain.APIKey, error)
-	// CreateKey issues a key for account. The returned token is the only
-	// copy; it cannot be retrieved later.
-	CreateKey(ctx context.Context, actor domain.User, account domain.UserID, name string, expiresAt *time.Time) (domain.APIKey, string, error)
+	// CreateKey issues a key for account that may do what grant allows.
+	// grant must lie within the account's grant (see domain.Grant.CheckWithin).
+	// The returned token is the only copy; it cannot be retrieved later.
+	CreateKey(
+		ctx context.Context, actor domain.User, account domain.UserID, name string, expiresAt *time.Time, grant domain.Grant,
+	) (domain.APIKey, string, error)
 	// RevokeKey revokes a key of account. Revoking twice is fine.
 	RevokeKey(ctx context.Context, actor domain.User, account domain.UserID, key domain.APIKeyID) (domain.APIKey, error)
 }
@@ -36,4 +45,14 @@ type APIKeyRepository interface {
 	GetByHash(ctx context.Context, tokenHash []byte) (domain.APIKey, error)
 	ListByUser(ctx context.Context, user domain.UserID) ([]domain.APIKey, error)
 	Update(ctx context.Context, key domain.APIKey) error
+}
+
+// ServiceAccountGrantRepository is the driven port for persisting what
+// service accounts are granted.
+//
+// GetMany returns the zero domain.Grant for accounts that were never
+// granted anything. Put creates or replaces the grant of account.
+type ServiceAccountGrantRepository interface {
+	GetMany(ctx context.Context, accounts []domain.UserID) (map[domain.UserID]domain.Grant, error)
+	Put(ctx context.Context, account domain.UserID, grant domain.Grant) error
 }

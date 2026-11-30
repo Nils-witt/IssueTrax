@@ -96,7 +96,7 @@ func TestProjectService_List(t *testing.T) {
 	page := firstPage(t, 2)
 
 	for {
-		got, err := f.projects.List(t.Context(), page)
+		got, err := f.projects.List(t.Context(), domain.AllProjectAccess(), page)
 		if err != nil {
 			t.Fatal(err)
 		}

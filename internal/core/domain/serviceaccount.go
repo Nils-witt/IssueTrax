@@ -49,3 +49,10 @@ func (u User) IsServiceAccount() bool { return u.Issuer == ServiceAccountIssuer 
 // ServiceAccountName returns the name of a service account without the
 // "bot-" prefix ("ci" for "bot-ci").
 func (u User) ServiceAccountName() string { return u.Subject }
+
+// ServiceAccount is a service account with what it was granted. Its API keys
+// may be narrowed further.
+type ServiceAccount struct {
+	User  User
+	Grant Grant
+}

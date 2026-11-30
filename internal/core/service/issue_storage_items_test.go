@@ -153,7 +153,7 @@ func TestIssueService_ListByStorageItem(t *testing.T) {
 	f.addIssue(t, ada.ID, "OPS", port.CreateIssueInput{Title: "b", StorageItems: links, Status: domain.StatusArchived})
 	f.addIssue(t, ada.ID, "TRAX", port.CreateIssueInput{Title: "unrelated"})
 
-	page, err := f.issues.ListByStorageItem(t.Context(), drill.ID, firstPage(t, 0))
+	page, err := f.issues.ListByStorageItem(t.Context(), drill.ID, domain.AllProjectAccess(), firstPage(t, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,6 +173,6 @@ func TestIssueService_ListByStorageItem(t *testing.T) {
 		t.Fatalf("view storage items = %v", names)
 	}
 
-	_, err = f.issues.ListByStorageItem(t.Context(), domain.StorageItemID(uuid.New()), firstPage(t, 0))
+	_, err = f.issues.ListByStorageItem(t.Context(), domain.StorageItemID(uuid.New()), domain.AllProjectAccess(), firstPage(t, 0))
 	wantCode(t, err, domain.CodeStorageItemNotFound)
 }

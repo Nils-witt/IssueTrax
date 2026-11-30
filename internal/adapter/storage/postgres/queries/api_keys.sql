@@ -1,6 +1,12 @@
 -- name: CreateAPIKey :exec
-INSERT INTO api_keys (id, user_id, name, token_hash, prefix, created_by, created_at, expires_at, last_used_at, revoked_at)
-VALUES (@id, @user_id, @name, @token_hash, @prefix, @created_by, @created_at, @expires_at, @last_used_at, @revoked_at);
+INSERT INTO api_keys (
+    id, user_id, name, token_hash, prefix, created_by, created_at, expires_at, last_used_at, revoked_at,
+    all_scopes, scopes, all_projects, projects
+)
+VALUES (
+    @id, @user_id, @name, @token_hash, @prefix, @created_by, @created_at, @expires_at, @last_used_at, @revoked_at,
+    @all_scopes, @scopes, @all_projects, @projects
+);
 
 -- name: GetAPIKey :one
 SELECT * FROM api_keys WHERE id = @id;

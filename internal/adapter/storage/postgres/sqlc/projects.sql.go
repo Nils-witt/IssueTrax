@@ -29,11 +29,16 @@ func (q *Queries) AllocateIssueNumber(ctx context.Context, id uuid.UUID) (int64,
 }
 
 const countProjects = `-- name: CountProjects :one
-SELECT count(*) FROM projects
+SELECT count(*) FROM projects WHERE $1::boolean OR key = ANY($2::text[])
 `
 
-func (q *Queries) CountProjects(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, countProjects)
+type CountProjectsParams struct {
+	AllProjects bool
+	ProjectKeys []string
+}
+
+func (q *Queries) CountProjects(ctx context.Context, arg CountProjectsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countProjects, arg.AllProjects, arg.ProjectKeys)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -139,16 +144,19 @@ func (q *Queries) GetProjectsByIDs(ctx context.Context, ids []uuid.UUID) ([]GetP
 const listProjects = `-- name: ListProjects :many
 SELECT id, key, name, description, created_at, updated_at
 FROM projects
-WHERE NOT $1::boolean OR (lower(name), id) > ($2::text, $3::uuid)
+WHERE (NOT $1::boolean OR (lower(name), id) > ($2::text, $3::uuid))
+  AND ($4::boolean OR key = ANY($5::text[]))
 ORDER BY lower(name), id
-LIMIT $4
+LIMIT $6
 `
 
 type ListProjectsParams struct {
-	HasCursor  bool
-	CursorName string
-	CursorID   uuid.UUID
-	RowLimit   int32
+	HasCursor   bool
+	CursorName  string
+	CursorID    uuid.UUID
+	AllProjects bool
+	ProjectKeys []string
+	RowLimit    int32
 }
 
 type ListProjectsRow struct {
@@ -165,6 +173,8 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]L
 		arg.HasCursor,
 		arg.CursorName,
 		arg.CursorID,
+		arg.AllProjects,
+		arg.ProjectKeys,
 		arg.RowLimit,
 	)
 	if err != nil {

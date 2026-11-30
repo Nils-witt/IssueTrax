@@ -100,8 +100,17 @@ func cloneAPIKey(k domain.APIKey) domain.APIKey {
 	k.ExpiresAt = clonePtr(k.ExpiresAt)
 	k.LastUsedAt = clonePtr(k.LastUsedAt)
 	k.RevokedAt = clonePtr(k.RevokedAt)
+	k.Grant = cloneGrant(k.Grant)
 
 	return k
+}
+
+// cloneGrant copies g's slices so stored grants never alias caller memory.
+func cloneGrant(g domain.Grant) domain.Grant {
+	g.Scopes = slices.Clone(g.Scopes)
+	g.Projects = slices.Clone(g.Projects)
+
+	return g
 }
 
 func clonePtr[T any](p *T) *T {

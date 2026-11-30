@@ -84,18 +84,18 @@ func catalogFilter(r *http.Request) (port.CatalogFilter, error) {
 
 // catalogRoutes registers the manufacturer and hardware model endpoints.
 func (h *Handler) catalogRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /api/manufacturers", h.authed(h.listManufacturers))
-	mux.Handle("POST /api/manufacturers", h.authed(h.createManufacturer))
-	mux.Handle("GET /api/manufacturers/{id}", h.authed(h.getManufacturer))
-	mux.Handle("PATCH /api/manufacturers/{id}", h.authed(h.updateManufacturer))
-	mux.Handle("DELETE /api/manufacturers/{id}", h.authed(h.deleteManufacturer))
-	mux.Handle("POST /api/manufacturers/{id}/restore", h.authed(h.restoreManufacturer))
-	mux.Handle("GET /api/manufacturers/{id}/models", h.authed(h.listHardwareModels))
-	mux.Handle("POST /api/manufacturers/{id}/models", h.authed(h.createHardwareModel))
-	mux.Handle("GET /api/hardware-models/{id}", h.authed(h.getHardwareModel))
-	mux.Handle("PATCH /api/hardware-models/{id}", h.authed(h.updateHardwareModel))
-	mux.Handle("DELETE /api/hardware-models/{id}", h.authed(h.deleteHardwareModel))
-	mux.Handle("POST /api/hardware-models/{id}/restore", h.authed(h.restoreHardwareModel))
+	mux.Handle("GET /api/manufacturers", h.scoped(h.listManufacturers, domain.ScopeCatalogRead))
+	mux.Handle("POST /api/manufacturers", h.scoped(h.createManufacturer, domain.ScopeCatalogWrite))
+	mux.Handle("GET /api/manufacturers/{id}", h.scoped(h.getManufacturer, domain.ScopeCatalogRead))
+	mux.Handle("PATCH /api/manufacturers/{id}", h.scoped(h.updateManufacturer, domain.ScopeCatalogWrite))
+	mux.Handle("DELETE /api/manufacturers/{id}", h.scoped(h.deleteManufacturer, domain.ScopeCatalogWrite))
+	mux.Handle("POST /api/manufacturers/{id}/restore", h.scoped(h.restoreManufacturer, domain.ScopeCatalogWrite))
+	mux.Handle("GET /api/manufacturers/{id}/models", h.scoped(h.listHardwareModels, domain.ScopeCatalogRead))
+	mux.Handle("POST /api/manufacturers/{id}/models", h.scoped(h.createHardwareModel, domain.ScopeCatalogWrite))
+	mux.Handle("GET /api/hardware-models/{id}", h.scoped(h.getHardwareModel, domain.ScopeCatalogRead))
+	mux.Handle("PATCH /api/hardware-models/{id}", h.scoped(h.updateHardwareModel, domain.ScopeCatalogWrite))
+	mux.Handle("DELETE /api/hardware-models/{id}", h.scoped(h.deleteHardwareModel, domain.ScopeCatalogWrite))
+	mux.Handle("POST /api/hardware-models/{id}/restore", h.scoped(h.restoreHardwareModel, domain.ScopeCatalogWrite))
 }
 
 // GET /api/manufacturers?q=&includeDeleted=&limit=&cursor= lists

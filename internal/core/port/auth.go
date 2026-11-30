@@ -34,8 +34,9 @@ type AuthService interface {
 	// Authenticate resolves a session token to its user or returns domain.ErrNoSession.
 	Authenticate(ctx context.Context, token string) (domain.User, error)
 	// AuthenticateAPIKey resolves an API key token to its service account
+	// and what the key may do (the account's grant narrowed by the key's),
 	// or returns domain.ErrInvalidAPIKey.
-	AuthenticateAPIKey(ctx context.Context, token string) (domain.User, error)
+	AuthenticateAPIKey(ctx context.Context, token string) (domain.User, domain.Grant, error)
 	// Logout ends the session (if any) and returns the IdP logout URL to
 	// visit next, or "" when the IdP does not support it.
 	Logout(ctx context.Context, token string) (idpLogoutURL string, err error)

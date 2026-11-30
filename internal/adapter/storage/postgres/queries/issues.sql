@@ -97,10 +97,17 @@ SELECT @issue_id, unnest(@storage_item_ids::uuid[]);
 SELECT i.id, i.project_id, i.number, i.title, i.description, i.status, i.created_by, i.created_at, i.updated_at, i.priority
 FROM issues i
 JOIN issue_storage_items isi ON isi.issue_id = i.id
+JOIN projects p ON p.id = i.project_id
 WHERE isi.storage_item_id = @storage_item_id
+  AND (@all_projects::boolean OR p.key = ANY(@project_keys::text[]))
   AND (NOT @has_cursor::boolean OR (i.created_at, i.id) < (@cursor_at::timestamptz, @cursor_id::uuid))
 ORDER BY i.created_at DESC, i.id DESC
 LIMIT @row_limit;
 
 -- name: CountIssuesByStorageItem :one
-SELECT count(*) FROM issue_storage_items WHERE storage_item_id = @storage_item_id;
+SELECT count(*)
+FROM issue_storage_items isi
+JOIN issues i ON i.id = isi.issue_id
+JOIN projects p ON p.id = i.project_id
+WHERE isi.storage_item_id = @storage_item_id
+  AND (@all_projects::boolean OR p.key = ANY(@project_keys::text[]));

@@ -213,13 +213,13 @@ func TestAudit_TagCommentAndKeyChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	key, _, err := f.accounts.CreateKey(t.Context(), ada, bot.ID, "deploy", nil)
+	key, _, err := f.accounts.CreateKey(t.Context(), ada, bot.User.ID, "deploy", nil, domain.FullGrant())
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for range 2 { // revoking twice records once
-		if _, err := f.accounts.RevokeKey(t.Context(), ada, bot.ID, key.ID); err != nil {
+		if _, err := f.accounts.RevokeKey(t.Context(), ada, bot.User.ID, key.ID); err != nil {
 			t.Fatal(err)
 		}
 	}

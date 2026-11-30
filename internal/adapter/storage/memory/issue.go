@@ -102,7 +102,7 @@ func (r *IssueRepository) List(
 // ListByStorageItem returns one page of the issues of any project linking
 // item, newest (created last) first.
 func (r *IssueRepository) ListByStorageItem(
-	_ context.Context, item domain.StorageItemID, page domain.PageRequest,
+	_ context.Context, item domain.StorageItemID, access domain.ProjectAccess, page domain.PageRequest,
 ) (domain.Page[domain.Issue], error) {
 	cursor, hasCursor, err := domain.DecodeCursor[domain.LinkedIssueCursor](page.Cursor)
 	if err != nil {
@@ -114,7 +114,7 @@ func (r *IssueRepository) ListByStorageItem(
 	var matching []domain.Issue
 
 	for _, i := range r.s.data.issues {
-		if slices.Contains(i.StorageItems, item) {
+		if slices.Contains(i.StorageItems, item) && access.Allows(r.s.data.projects[i.ProjectID].Key) {
 			matching = append(matching, cloneIssue(i))
 		}
 	}

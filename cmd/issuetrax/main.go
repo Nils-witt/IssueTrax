@@ -110,6 +110,7 @@ func wire(ctx context.Context, cfg config.Config, db *postgres.DB, logger *slog.
 		Users:             postgres.NewUserRepository(db),
 		Sessions:          postgres.NewSessionRepository(db),
 		APIKeys:           postgres.NewAPIKeyRepository(db),
+		Grants:            postgres.NewGrantRepository(db),
 		Audit:             postgres.NewAuditRepository(db),
 		PushSubscriptions: postgres.NewPushSubscriptionRepository(db),
 	}

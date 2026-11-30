@@ -15,6 +15,7 @@ func apiKey(t *testing.T, r *service.Repositories, owner, by domain.User, name s
 	k := domain.APIKey{
 		ID: domain.APIKeyID(newID()), UserID: owner.ID, Name: name, TokenHash: []byte("hash-" + name),
 		Prefix: "itx_" + name, CreatedBy: by.ID, CreatedAt: createdAt, ExpiresAt: expiresAt,
+		Grant: domain.Grant{Scopes: []domain.Scope{domain.ScopeIssuesRead}, AllProjects: true},
 	}
 	must(t, r.APIKeys.Create(t.Context(), k))
 
@@ -28,7 +29,8 @@ func equalTimePtr(a, b *time.Time) bool {
 func equalAPIKeys(a, b domain.APIKey) bool {
 	return a.ID == b.ID && a.UserID == b.UserID && a.Name == b.Name && bytes.Equal(a.TokenHash, b.TokenHash) &&
 		a.Prefix == b.Prefix && a.CreatedBy == b.CreatedBy && a.CreatedAt.Equal(b.CreatedAt) &&
-		equalTimePtr(a.ExpiresAt, b.ExpiresAt) && equalTimePtr(a.LastUsedAt, b.LastUsedAt) && equalTimePtr(a.RevokedAt, b.RevokedAt)
+		equalTimePtr(a.ExpiresAt, b.ExpiresAt) && equalTimePtr(a.LastUsedAt, b.LastUsedAt) && equalTimePtr(a.RevokedAt, b.RevokedAt) &&
+		a.Grant.Equal(b.Grant)
 }
 
 func testAPIKeysLifecycle(t *testing.T, newRepos NewRepositories) {
@@ -92,5 +94,40 @@ func testAPIKeysListByUser(t *testing.T, newRepos NewRepositories) {
 	list, err = r.APIKeys.ListByUser(t.Context(), ada.ID)
 	if err != nil || list == nil || len(list) != 0 {
 		t.Fatalf("ListByUser(no keys) = %#v, %v; want empty", list, err)
+	}
+}
+
+func testGrantsGetAndPut(t *testing.T, newRepos NewRepositories) {
+	t.Helper()
+
+	r := newRepos(t)
+	ctx := t.Context()
+	ci, ops := serviceAccount(t, r, "ci"), serviceAccount(t, r, "ops")
+
+	got, err := r.Grants.GetMany(ctx, []domain.UserID{ci.ID, ops.ID})
+	must(t, err)
+
+	if len(got) != 2 || !got[ci.ID].Equal(domain.Grant{}) || !got[ops.ID].Equal(domain.Grant{}) {
+		t.Fatalf("GetMany(never granted) = %+v, want zero grants", got)
+	}
+
+	narrow := domain.Grant{
+		Scopes:   []domain.Scope{domain.ScopeIssuesRead, domain.ScopeIssuesWrite},
+		Projects: []domain.ProjectKey{"OPS", "TRAX"},
+	}
+	must(t, r.Grants.Put(ctx, ci.ID, narrow))
+	must(t, r.Grants.Put(ctx, ops.ID, narrow))
+	must(t, r.Grants.Put(ctx, ops.ID, domain.FullGrant()))
+
+	got, err = r.Grants.GetMany(ctx, []domain.UserID{ci.ID, ops.ID})
+	must(t, err)
+
+	if !got[ci.ID].Equal(narrow) || !got[ops.ID].Equal(domain.FullGrant()) {
+		t.Fatalf("GetMany() = %+v, want ci narrow and ops replaced by full", got)
+	}
+
+	none, err := r.Grants.GetMany(ctx, nil)
+	if err != nil || len(none) != 0 {
+		t.Fatalf("GetMany(nil) = %+v, %v", none, err)
 	}
 }

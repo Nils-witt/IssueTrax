@@ -9,6 +9,7 @@ import type {
   Comment,
   CreateApiKeyInput,
   CreatedApiKey,
+  Grant,
   CreateIssueInput,
   CreateProjectInput,
   CreateItemTypeInput,
@@ -97,6 +98,16 @@ export function useCreateServiceAccount() {
     mutationFn: (name: string) => request<ServiceAccount>('POST', '/api/service-accounts', { name }),
     onSuccess: () =>
       Promise.all([qc.invalidateQueries({ queryKey: keys.serviceAccounts }), qc.invalidateQueries({ queryKey: keys.users })]),
+  });
+}
+
+export function useSetGrant(accountId: string) {
+  const qc = useQueryClient();
+
+  return useMutation({
+    mutationFn: (grant: Grant) =>
+      request<ServiceAccount>('PUT', `/api/service-accounts/${encodeURIComponent(accountId)}/grant`, grant),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.serviceAccounts }),
   });
 }
 

@@ -21,8 +21,42 @@ info:
     `Authorization: Bearer itx_…`. A request with an `Authorization`
     header is judged by that header alone; an unknown, malformed, expired
     or revoked key answers `401` with code `invalid_api_key`. Service
-    accounts can do everything a person can, except manage service
-    accounts and keys (`403`, code `session_required`).
+    accounts can never manage service accounts or keys (`403`, code
+    `session_required`).
+
+    **Scopes.** What a key may do is the intersection of its service
+    account's grant (`PUT /api/service-accounts/{id}/grant`) and the key's
+    own grant, set when the key is created (omitted: whatever the account
+    may do). A new service account is granted nothing. `GET /api/me` shows
+    the key's effective `grant`. People signed in through the identity
+    provider are never limited.
+
+    | Scope | Allows |
+    | --- | --- |
+    | `projects:read` | list and read projects |
+    | `projects:write` | create and update projects, rename and recolor tags (implies `projects:read`) |
+    | `issues:read` | read issues, tags, comments and attachments |
+    | `issues:write` | create and update issues (implies `issues:read`) |
+    | `comments:write` | add, edit and delete comments (implies `issues:read`) |
+    | `attachments:write` | upload and delete attachments (implies `issues:read`) |
+    | `storage:read` | read storages and storage items |
+    | `storage:write` | change storages and storage items (implies `storage:read`) |
+    | `catalog:read` | read item types, manufacturers and hardware models |
+    | `catalog:write` | change them (implies `catalog:read`) |
+    | `users:read` | list users |
+
+    `GET /api/storage-items/{id}/issues` needs both `storage:read` and
+    `issues:read`. A missing scope answers `403` with code
+    `insufficient_scope` and `WWW-Authenticate: Bearer
+    error="insufficient_scope", scope="…"`.
+
+    A grant may also be limited to some projects. The project scopes
+    (projects, issues, comments, attachments) then reach only those:
+    other projects answer `404` `project_not_found`, are left out of
+    `GET /api/projects` and `GET /api/storage-items/{id}/issues` (and their
+    `total`), and their changes are not sent over `/api/events`. Such a key
+    cannot create projects (`insufficient_scope`). `/api/events` only sends
+    changes the key may read.
 
     **Admins and the audit log.** People whose identity provider `groups`
     claim contained the group configured as `ISSUETRAX_OIDC_ADMIN_GROUP` at
@@ -1539,6 +1573,36 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "422": { $ref: "#/components/responses/Validation" }
 
+  /api/service-accounts/{id}/grant:
+    parameters:
+      - $ref: "#/components/parameters/ServiceAccountID"
+    put:
+      tags: [service-accounts]
+      summary: Set what a service account may do
+      description: |
+        Replaces the account's grant. Keys keep their own grant but can
+        never do more than the account, so narrowing the account narrows
+        all its keys at once. Listed projects must exist
+        (`projects.<i>`: `unknown`); unknown scopes are `scopes.<i>`:
+        `invalid`.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Grant" }
+      responses:
+        "200":
+          description: The account with its new grant.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceAccount" }
+        "400": { $ref: "#/components/responses/InvalidJSON" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/SessionRequired" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Validation" }
+
   /api/service-accounts/{id}/keys:
     parameters:
       - $ref: "#/components/parameters/ServiceAccountID"
@@ -1565,6 +1629,12 @@ paths:
         Issues a new key. The response is the only place the `token` ever
         appears; only its SHA-256 is stored. A service account may have
         several keys, e.g. to rotate without downtime.
+
+        `grant` narrows the key. The scopes and projects it lists must lie
+        within the account's grant (`422`, `scopes` / `projects`:
+        `out_of_range`); `allScopes` / `allProjects` mean "whatever the
+        account may do", now and after later grant changes. Omitted, the
+        key inherits everything.
       security: [{ session: [] }]
       requestBody:
         required: true
@@ -1724,7 +1794,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Forbidden:
-      description: "`not_comment_author` (the comment belongs to someone else), `not_attachment_uploader` (someone else uploaded the attachment) or `cross_origin_rejected`."
+      description: "`not_comment_author` (the comment belongs to someone else), `not_attachment_uploader` (someone else uploaded the attachment), `insufficient_scope` (the API key lacks a scope) or `cross_origin_rejected`."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -1824,6 +1894,9 @@ components:
           required: [admin]
           properties:
             admin: { type: boolean, description: "Member of the admin group at the latest sign-in; may read the audit log." }
+            grant:
+              $ref: "#/components/schemas/Grant"
+              description: What the API key may do (account and key grant combined). Only for service accounts.
 
     AuditAction:
       type: string
@@ -1860,6 +1933,7 @@ components:
         - hardware_model.delete
         - hardware_model.restore
         - service_account.create
+        - service_account.grant
         - api_key.create
         - api_key.revoke
 
@@ -1951,10 +2025,40 @@ components:
       allOf:
         - $ref: "#/components/schemas/User"
         - type: object
-          required: [name, createdAt]
+          required: [name, createdAt, grant]
           properties:
             name: { type: string, description: "The name without `bot-`.", example: ci }
             createdAt: { type: string, format: date-time }
+            grant: { $ref: "#/components/schemas/Grant" }
+
+    Scope:
+      type: string
+      enum:
+        - projects:read
+        - projects:write
+        - issues:read
+        - issues:write
+        - comments:write
+        - attachments:write
+        - storage:read
+        - storage:write
+        - catalog:read
+        - catalog:write
+        - users:read
+
+    Grant:
+      type: object
+      description: |
+        What a service account or API key may do. In responses, `scopes`
+        includes implied scopes (e.g. `issues:write` adds `issues:read`)
+        and is sorted; `projects` is upper-cased and sorted. Both lists
+        are empty when the matching `all…` flag is set.
+      properties:
+        allScopes: { type: boolean, default: false, description: "Every scope, including ones added later." }
+        scopes: { type: array, items: { $ref: "#/components/schemas/Scope" } }
+        allProjects: { type: boolean, default: false, description: "The project scopes reach every project, including later ones." }
+        projects: { type: array, items: { type: string }, description: Project keys the project scopes reach. }
+      example: { allScopes: false, scopes: [issues:read, issues:write], allProjects: false, projects: [TRAX] }
 
     CreateServiceAccount:
       type: object
@@ -1968,7 +2072,7 @@ components:
 
     APIKey:
       type: object
-      required: [id, name, prefix, createdBy, createdAt, expiresAt, lastUsedAt, revokedAt]
+      required: [id, name, prefix, createdBy, createdAt, expiresAt, lastUsedAt, revokedAt, grant]
       properties:
         id: { type: string, format: uuid }
         name: { type: string, description: What the key is for. }
@@ -1978,6 +2082,9 @@ components:
         expiresAt: { type: [string, "null"], format: date-time }
         lastUsedAt: { type: [string, "null"], format: date-time, description: Updated at most once a minute. }
         revokedAt: { type: [string, "null"], format: date-time }
+        grant:
+          $ref: "#/components/schemas/Grant"
+          description: The key's own grant; its account's grant still applies.
 
     CreatedAPIKey:
       allOf:
@@ -1997,6 +2104,9 @@ components:
           type: [string, "null"]
           format: date-time
           description: Optional; must lie in the future (`out_of_range` otherwise).
+        grant:
+          $ref: "#/components/schemas/Grant"
+          description: Optional; narrows the key. Omitted, the key may do whatever its account may do.
 
     Project:
       type: object

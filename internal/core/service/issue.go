@@ -380,9 +380,9 @@ func (s *IssueService) resolveStorageItems(
 }
 
 // ListByStorageItem returns one page of the issues linking item, across
-// all projects and statuses, newest first.
+// all statuses and the projects within access, newest first.
 func (s *IssueService) ListByStorageItem(
-	ctx context.Context, item domain.StorageItemID, page domain.PageRequest,
+	ctx context.Context, item domain.StorageItemID, access domain.ProjectAccess, page domain.PageRequest,
 ) (domain.Page[port.IssueView], error) {
 	found, err := s.repos.StorageItems.GetMany(ctx, []domain.StorageItemID{item})
 	if err != nil {
@@ -393,7 +393,7 @@ func (s *IssueService) ListByStorageItem(
 		return domain.Page[port.IssueView]{}, fmt.Errorf("get storage item %s: %w", item, domain.ErrStorageItemNotFound)
 	}
 
-	issues, err := s.repos.Issues.ListByStorageItem(ctx, item, page)
+	issues, err := s.repos.Issues.ListByStorageItem(ctx, item, access, page)
 	if err != nil {
 		return domain.Page[port.IssueView]{}, fmt.Errorf("list issues linking storage item %s: %w", item, err)
 	}

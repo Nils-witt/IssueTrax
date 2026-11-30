@@ -62,11 +62,22 @@ func (q *Queries) CountIssues(ctx context.Context, arg CountIssuesParams) (int64
 }
 
 const countIssuesByStorageItem = `-- name: CountIssuesByStorageItem :one
-SELECT count(*) FROM issue_storage_items WHERE storage_item_id = $1
+SELECT count(*)
+FROM issue_storage_items isi
+JOIN issues i ON i.id = isi.issue_id
+JOIN projects p ON p.id = i.project_id
+WHERE isi.storage_item_id = $1
+  AND ($2::boolean OR p.key = ANY($3::text[]))
 `
 
-func (q *Queries) CountIssuesByStorageItem(ctx context.Context, storageItemID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countIssuesByStorageItem, storageItemID)
+type CountIssuesByStorageItemParams struct {
+	StorageItemID uuid.UUID
+	AllProjects   bool
+	ProjectKeys   []string
+}
+
+func (q *Queries) CountIssuesByStorageItem(ctx context.Context, arg CountIssuesByStorageItemParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countIssuesByStorageItem, arg.StorageItemID, arg.AllProjects, arg.ProjectKeys)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -400,14 +411,18 @@ const listIssuesByStorageItem = `-- name: ListIssuesByStorageItem :many
 SELECT i.id, i.project_id, i.number, i.title, i.description, i.status, i.created_by, i.created_at, i.updated_at, i.priority
 FROM issues i
 JOIN issue_storage_items isi ON isi.issue_id = i.id
+JOIN projects p ON p.id = i.project_id
 WHERE isi.storage_item_id = $1
-  AND (NOT $2::boolean OR (i.created_at, i.id) < ($3::timestamptz, $4::uuid))
+  AND ($2::boolean OR p.key = ANY($3::text[]))
+  AND (NOT $4::boolean OR (i.created_at, i.id) < ($5::timestamptz, $6::uuid))
 ORDER BY i.created_at DESC, i.id DESC
-LIMIT $5
+LIMIT $7
 `
 
 type ListIssuesByStorageItemParams struct {
 	StorageItemID uuid.UUID
+	AllProjects   bool
+	ProjectKeys   []string
 	HasCursor     bool
 	CursorAt      time.Time
 	CursorID      uuid.UUID
@@ -418,6 +433,8 @@ type ListIssuesByStorageItemParams struct {
 func (q *Queries) ListIssuesByStorageItem(ctx context.Context, arg ListIssuesByStorageItemParams) ([]Issue, error) {
 	rows, err := q.db.Query(ctx, listIssuesByStorageItem,
 		arg.StorageItemID,
+		arg.AllProjects,
+		arg.ProjectKeys,
 		arg.HasCursor,
 		arg.CursorAt,
 		arg.CursorID,

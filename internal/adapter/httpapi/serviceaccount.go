@@ -17,10 +17,15 @@ type serviceAccountResponse struct {
 	// Name is the account name without the "bot-" prefix.
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Grant is what the account (and so at most its keys) may do.
+	Grant grantResponse `json:"grant"`
 }
 
-func toServiceAccountResponse(u domain.User) serviceAccountResponse {
-	return serviceAccountResponse{userResponse: toUserResponse(u), Name: u.ServiceAccountName(), CreatedAt: u.CreatedAt}
+func toServiceAccountResponse(a domain.ServiceAccount) serviceAccountResponse {
+	return serviceAccountResponse{
+		userResponse: toUserResponse(a.User), Name: a.User.ServiceAccountName(), CreatedAt: a.User.CreatedAt,
+		Grant: toGrantResponse(a.Grant),
+	}
 }
 
 // apiKeyResponse is the JSON representation of an API key. The token is
@@ -34,12 +39,15 @@ type apiKeyResponse struct {
 	ExpiresAt  *time.Time `json:"expiresAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt"`
 	RevokedAt  *time.Time `json:"revokedAt"`
+	// Grant narrows what the key may do; its account's grant still applies.
+	Grant grantResponse `json:"grant"`
 }
 
 func toAPIKeyResponse(k domain.APIKey) apiKeyResponse {
 	return apiKeyResponse{
 		ID: k.ID.String(), Name: k.Name, Prefix: k.Prefix, CreatedBy: k.CreatedBy.String(),
 		CreatedAt: k.CreatedAt, ExpiresAt: k.ExpiresAt, LastUsedAt: k.LastUsedAt, RevokedAt: k.RevokedAt,
+		Grant: toGrantResponse(k.Grant),
 	}
 }
 
@@ -57,6 +65,9 @@ type createServiceAccountRequest struct {
 type createAPIKeyRequest struct {
 	Name      string     `json:"name"`
 	ExpiresAt *time.Time `json:"expiresAt"`
+	// Grant narrows the key; omitted, the key may do whatever its account
+	// may do, now and after later grant changes.
+	Grant *grantRequest `json:"grant"`
 }
 
 // GET /api/service-accounts.
@@ -128,7 +139,19 @@ func (h *Handler) createAPIKey(w http.ResponseWriter, r *http.Request, user doma
 		return
 	}
 
-	key, token, err := h.accounts.CreateKey(r.Context(), user, account, req.Name, req.ExpiresAt)
+	grant := domain.FullGrant()
+
+	if req.Grant != nil {
+		g, err := req.Grant.toGrant()
+		if err != nil {
+			h.writeDomainError(w, r, err)
+			return
+		}
+
+		grant = g
+	}
+
+	key, token, err := h.accounts.CreateKey(r.Context(), user, account, req.Name, req.ExpiresAt, grant)
 	if err != nil {
 		h.writeDomainError(w, r, err)
 		return
@@ -140,6 +163,35 @@ func (h *Handler) createAPIKey(w http.ResponseWriter, r *http.Request, user doma
 
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusCreated, createdAPIKeyResponse{apiKeyResponse: toAPIKeyResponse(key), Token: token})
+}
+
+// PUT /api/service-accounts/{id}/grant replaces what the account may do.
+func (h *Handler) setServiceAccountGrant(w http.ResponseWriter, r *http.Request, user domain.User) {
+	id, ok := pathID[domain.UserID](r, "id")
+	if !ok {
+		h.writeDomainError(w, r, domain.ErrServiceAccountNotFound)
+		return
+	}
+
+	var req grantRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		h.writeRequestError(w, r, err)
+		return
+	}
+
+	grant, err := req.toGrant()
+	if err != nil {
+		h.writeDomainError(w, r, err)
+		return
+	}
+
+	account, err := h.accounts.SetGrant(r.Context(), user, id, grant)
+	if err != nil {
+		h.writeDomainError(w, r, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, toServiceAccountResponse(account))
 }
 
 // DELETE /api/service-accounts/{id}/keys/{keyId} revokes the key.

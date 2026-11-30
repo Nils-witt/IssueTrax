@@ -76,7 +76,9 @@ func (r *ProjectRepository) GetByKey(_ context.Context, key domain.ProjectKey) (
 }
 
 // List returns one page of projects ordered by lower(name), then ID.
-func (r *ProjectRepository) List(_ context.Context, page domain.PageRequest) (domain.Page[domain.Project], error) {
+func (r *ProjectRepository) List(
+	_ context.Context, access domain.ProjectAccess, page domain.PageRequest,
+) (domain.Page[domain.Project], error) {
 	cursor, hasCursor, err := domain.DecodeCursor[domain.ProjectCursor](page.Cursor)
 	if err != nil {
 		return domain.Page[domain.Project]{}, err
@@ -85,6 +87,8 @@ func (r *ProjectRepository) List(_ context.Context, page domain.PageRequest) (do
 	r.s.mu.RLock()
 	all := slices.Collect(maps.Values(r.s.data.projects))
 	r.s.mu.RUnlock()
+
+	all = slices.DeleteFunc(all, func(p domain.Project) bool { return !access.Allows(p.Key) })
 
 	slices.SortFunc(all, func(a, b domain.Project) int {
 		return cmp.Or(

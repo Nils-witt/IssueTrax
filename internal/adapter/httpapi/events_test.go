@@ -106,6 +106,33 @@ func TestEvents_ServiceAccountWithAPIKey(t *testing.T) {
 	}
 }
 
+func TestEvents_OnlyGrantedChanges(t *testing.T) {
+	t.Parallel()
+
+	env := newTestEnv(t)
+	c := newClient(t)
+	env.login(t, c, "/")
+	env.createProject(t, c, `{"key":"OPS","name":"Operations"}`)
+	env.createProject(t, c, `{"key":"TRAX","name":"IssueTrax"}`)
+
+	_, key := env.newGrantedBot(t, c, "watcher", `{"scopes":["issues:read"],"projects":["TRAX"]}`, "")
+
+	conn, _, err := env.dialEvents(t, newClient(t), http.Header{"Authorization": {"Bearer " + key.Token}})
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+
+	// Neither a project change (no projects:read) nor an issue elsewhere
+	// reaches the key; the TRAX issue does.
+	wantStatus(t, env.do(t, c, http.MethodPatch, "/api/projects/TRAX", `{"name":"Renamed"}`), http.StatusOK)
+	wantStatus(t, env.do(t, c, http.MethodPost, "/api/projects/OPS/issues", `{"title":"Hidden"}`), http.StatusCreated)
+	wantStatus(t, env.do(t, c, http.MethodPost, "/api/projects/TRAX/issues", `{"title":"Shown"}`), http.StatusCreated)
+
+	if got := readChange(t, conn); got != (changeJSON{Type: "issue", Project: "TRAX", Issue: 1}) {
+		t.Fatalf("change = %+v, want the TRAX issue only", got)
+	}
+}
+
 func TestEvents_RejectsHandshake(t *testing.T) {
 	t.Parallel()
 

@@ -82,13 +82,18 @@ func (r *ProjectRepository) GetByKey(ctx context.Context, key domain.ProjectKey)
 }
 
 // List returns one page of projects ordered by lower(name), then ID.
-func (r *ProjectRepository) List(ctx context.Context, page domain.PageRequest) (domain.Page[domain.Project], error) {
+func (r *ProjectRepository) List(
+	ctx context.Context, access domain.ProjectAccess, page domain.PageRequest,
+) (domain.Page[domain.Project], error) {
 	cursor, hasCursor, err := domain.DecodeCursor[domain.ProjectCursor](page.Cursor)
 	if err != nil {
 		return domain.Page[domain.Project]{}, err
 	}
 
-	params := sqlc.ListProjectsParams{HasCursor: hasCursor, CursorName: cursor.Name, RowLimit: pageLimit(page.Limit)}
+	all, keys := accessParams(access)
+	params := sqlc.ListProjectsParams{
+		HasCursor: hasCursor, CursorName: cursor.Name, AllProjects: all, ProjectKeys: keys, RowLimit: pageLimit(page.Limit),
+	}
 
 	if hasCursor {
 		if params.CursorID, err = uuid.Parse(cursor.ID); err != nil {
@@ -106,7 +111,7 @@ func (r *ProjectRepository) List(ctx context.Context, page domain.PageRequest) (
 			return fmt.Errorf("select projects: %w", err)
 		}
 
-		if result.Total, err = q.CountProjects(ctx); err != nil {
+		if result.Total, err = q.CountProjects(ctx, sqlc.CountProjectsParams{AllProjects: all, ProjectKeys: keys}); err != nil {
 			return fmt.Errorf("count projects: %w", err)
 		}
 

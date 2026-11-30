@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"nilswitt.dev/issuetrax/internal/core/domain"
@@ -29,25 +30,41 @@ func NewBotService(repos Repositories, opts ...Option) *BotService {
 	return &BotService{repos: repos, opts: newOptions(opts)}
 }
 
-// List returns all service accounts ordered by display name.
-func (s *BotService) List(ctx context.Context) ([]domain.User, error) {
+// List returns all service accounts with their grants, ordered by display
+// name.
+func (s *BotService) List(ctx context.Context) ([]domain.ServiceAccount, error) {
 	users, err := s.repos.Users.ListByIssuer(ctx, domain.ServiceAccountIssuer)
 	if err != nil {
 		return nil, fmt.Errorf("list service accounts: %w", err)
 	}
 
-	return users, nil
+	ids := make([]domain.UserID, 0, len(users))
+	for _, u := range users {
+		ids = append(ids, u.ID)
+	}
+
+	grants, err := s.repos.Grants.GetMany(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("get service account grants: %w", err)
+	}
+
+	accounts := make([]domain.ServiceAccount, 0, len(users))
+	for _, u := range users {
+		accounts = append(accounts, domain.ServiceAccount{User: u, Grant: grants[u.ID]})
+	}
+
+	return accounts, nil
 }
 
 // Create adds the service account "bot-<name>".
-func (s *BotService) Create(ctx context.Context, actor domain.User, name string) (domain.User, error) {
+func (s *BotService) Create(ctx context.Context, actor domain.User, name string) (domain.ServiceAccount, error) {
 	if actor.IsServiceAccount() {
-		return domain.User{}, domain.ErrSessionRequired
+		return domain.ServiceAccount{}, domain.ErrSessionRequired
 	}
 
 	user, err := domain.NewServiceAccount(domain.UserID(s.opts.newID()), name, s.opts.now())
 	if err != nil {
-		return domain.User{}, err
+		return domain.ServiceAccount{}, err
 	}
 
 	err = s.repos.Tx.WithinTx(ctx, func(ctx context.Context) error {
@@ -69,10 +86,55 @@ func (s *BotService) Create(ctx context.Context, actor domain.User, name string)
 		})
 	})
 	if err != nil {
-		return domain.User{}, err
+		return domain.ServiceAccount{}, err
 	}
 
-	return user, nil
+	return domain.ServiceAccount{User: user}, nil
+}
+
+// SetGrant replaces what account may do.
+func (s *BotService) SetGrant(
+	ctx context.Context, actor domain.User, account domain.UserID, grant domain.Grant,
+) (domain.ServiceAccount, error) {
+	if actor.IsServiceAccount() {
+		return domain.ServiceAccount{}, domain.ErrSessionRequired
+	}
+
+	var result domain.ServiceAccount
+
+	err := s.repos.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		owner, old, err := s.accountWithGrant(ctx, account)
+		if err != nil {
+			return err
+		}
+
+		if err := s.checkProjects(ctx, grant); err != nil {
+			return err
+		}
+
+		result = domain.ServiceAccount{User: owner, Grant: grant}
+
+		if old.Equal(grant) {
+			return nil
+		}
+
+		if err := s.repos.Grants.Put(ctx, account, grant); err != nil {
+			return fmt.Errorf("store service account grant: %w", err)
+		}
+
+		changes := domain.AuditChanges{}
+		changes.Set("grant", old.String(), grant.String())
+
+		return record(ctx, s.repos, s.opts, auditEvent{
+			actor: &actor.ID, action: domain.AuditServiceAccountGrant, changes: changes,
+			targetType: domain.AuditTargetServiceAccount, targetID: owner.ID.String(), targetLabel: owner.DisplayName,
+		})
+	})
+	if err != nil {
+		return domain.ServiceAccount{}, err
+	}
+
+	return result, nil
 }
 
 // ListKeys returns the keys of a service account, newest first.
@@ -91,14 +153,22 @@ func (s *BotService) ListKeys(ctx context.Context, account domain.UserID) ([]dom
 
 // CreateKey issues a new key for account and returns it with its token.
 func (s *BotService) CreateKey(
-	ctx context.Context, actor domain.User, account domain.UserID, name string, expiresAt *time.Time,
+	ctx context.Context, actor domain.User, account domain.UserID, name string, expiresAt *time.Time, grant domain.Grant,
 ) (domain.APIKey, string, error) {
 	if actor.IsServiceAccount() {
 		return domain.APIKey{}, "", domain.ErrSessionRequired
 	}
 
-	owner, err := s.account(ctx, account)
+	owner, accountGrant, err := s.accountWithGrant(ctx, account)
 	if err != nil {
+		return domain.APIKey{}, "", err
+	}
+
+	if err := grant.CheckWithin(accountGrant); err != nil {
+		return domain.APIKey{}, "", err
+	}
+
+	if err := s.checkProjects(ctx, grant); err != nil {
 		return domain.APIKey{}, "", err
 	}
 
@@ -106,7 +176,7 @@ func (s *BotService) CreateKey(
 	prefix := token[:len(domain.APIKeyTokenPrefix)+apiKeyDisplayChars]
 
 	key, err := domain.NewAPIKey(
-		domain.APIKeyID(s.opts.newID()), account, name, hashToken(token), prefix, actor.ID, expiresAt, s.opts.now(),
+		domain.APIKeyID(s.opts.newID()), account, name, hashToken(token), prefix, grant, actor.ID, expiresAt, s.opts.now(),
 	)
 	if err != nil {
 		return domain.APIKey{}, "", err
@@ -120,6 +190,7 @@ func (s *BotService) CreateKey(
 		changes := domain.AuditChanges{}
 		changes.Initial("name", key.Name)
 		changes.Initial("prefix", key.Prefix)
+		changes.Initial("grant", key.Grant.String())
 
 		if key.ExpiresAt != nil {
 			changes.Initial("expiresAt", key.ExpiresAt.UTC().Format(time.RFC3339))
@@ -192,6 +263,48 @@ func (s *BotService) account(ctx context.Context, id domain.UserID) (domain.User
 	}
 
 	return user, nil
+}
+
+// accountWithGrant loads a service account and its grant.
+func (s *BotService) accountWithGrant(ctx context.Context, id domain.UserID) (domain.User, domain.Grant, error) {
+	user, err := s.account(ctx, id)
+	if err != nil {
+		return domain.User{}, domain.Grant{}, err
+	}
+
+	grants, err := s.repos.Grants.GetMany(ctx, []domain.UserID{id})
+	if err != nil {
+		return domain.User{}, domain.Grant{}, fmt.Errorf("get service account grant: %w", err)
+	}
+
+	return user, grants[id], nil
+}
+
+// checkProjects reports projects named by grant that do not exist as
+// "projects.<i>": FieldUnknown.
+func (s *BotService) checkProjects(ctx context.Context, grant domain.Grant) error {
+	if grant.AllProjects {
+		return nil
+	}
+
+	fields := map[string]string{}
+
+	for i, key := range grant.Projects {
+		_, err := s.repos.Projects.GetByKey(ctx, key)
+
+		switch {
+		case errors.Is(err, domain.ErrProjectNotFound):
+			fields["projects."+strconv.Itoa(i)] = domain.FieldUnknown
+		case err != nil:
+			return fmt.Errorf("get project %s: %w", key, err)
+		}
+	}
+
+	if len(fields) > 0 {
+		return domain.NewValidationError(fields)
+	}
+
+	return nil
 }
 
 func apiKeyEvent(actor domain.User, action domain.AuditAction, owner domain.User, key domain.APIKey, changes domain.AuditChanges) auditEvent {

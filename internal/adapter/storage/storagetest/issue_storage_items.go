@@ -104,7 +104,7 @@ func testIssuesListByStorageItem(t *testing.T, newRepos NewRepositories) {
 	var got []domain.IssueID
 
 	for {
-		res, err := r.Issues.ListByStorageItem(t.Context(), item.ID, page)
+		res, err := r.Issues.ListByStorageItem(t.Context(), item.ID, domain.AllProjectAccess(), page)
 		must(t, err)
 
 		if res.Total != 3 {
@@ -126,7 +126,21 @@ func testIssuesListByStorageItem(t *testing.T, newRepos NewRepositories) {
 		t.Fatalf("ListByStorageItem() = %v, want %v", got, want)
 	}
 
-	none, err := r.Issues.ListByStorageItem(t.Context(), domain.StorageItemID(newID()), firstPage(t, 0))
+	limited, err := r.Issues.ListByStorageItem(t.Context(), item.ID, domain.ProjectAccessTo("OTHER"), firstPage(t, 0))
+	must(t, err)
+
+	if len(limited.Items) != 1 || limited.Items[0].ID != archived.ID || limited.Total != 1 {
+		t.Fatalf("ListByStorageItem(OTHER only) = %+v, want [archived] with total 1", limited)
+	}
+
+	none, err := r.Issues.ListByStorageItem(t.Context(), item.ID, domain.ProjectAccessTo(), firstPage(t, 0))
+	must(t, err)
+
+	if len(none.Items) != 0 || none.Total != 0 {
+		t.Fatalf("ListByStorageItem(no projects) = %+v", none)
+	}
+
+	none, err = r.Issues.ListByStorageItem(t.Context(), domain.StorageItemID(newID()), domain.AllProjectAccess(), firstPage(t, 0))
 	must(t, err)
 
 	if len(none.Items) != 0 || none.Total != 0 {

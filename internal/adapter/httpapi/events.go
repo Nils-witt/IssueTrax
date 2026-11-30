@@ -73,7 +73,7 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request, _ domain.User) 
 	// CloseRead answers pings and close frames; its ctx ends with the connection.
 	ctx := conn.CloseRead(subCtx)
 
-	status, reason := h.streamChanges(ctx, r, conn, changes)
+	status, reason := h.streamChanges(ctx, r, conn, changes, grantOf(r))
 	if r.Context().Err() != nil {
 		status, reason = websocket.StatusGoingAway, "server shutting down"
 	}
@@ -82,10 +82,11 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request, _ domain.User) 
 	_ = conn.Close(status, reason)
 }
 
-// streamChanges writes changes to conn until it should close, and says
-// with which status.
+// streamChanges writes the changes grant may hear about to conn until it
+// should close, and says with which status. Re-authentication also picks up
+// changed grants.
 func (h *Handler) streamChanges(
-	ctx context.Context, r *http.Request, conn *websocket.Conn, changes <-chan domain.Change,
+	ctx context.Context, r *http.Request, conn *websocket.Conn, changes <-chan domain.Change, grant domain.Grant,
 ) (websocket.StatusCode, string) {
 	ping := time.NewTicker(eventsPingInterval)
 	defer ping.Stop()
@@ -103,6 +104,10 @@ func (h *Handler) streamChanges(
 				return websocket.StatusTryAgainLater, "fell behind"
 			}
 
+			if !grant.AllowsChange(c) {
+				continue
+			}
+
 			if err := h.writeChange(ctx, conn, c); err != nil {
 				return websocket.StatusInternalError, "write failed"
 			}
@@ -118,7 +123,7 @@ func (h *Handler) streamChanges(
 			}
 
 		case <-reauth.C:
-			_, err := h.authenticate(r)
+			_, g, err := h.authenticate(r)
 			if _, isDomain := errors.AsType[*domain.Error](err); isDomain {
 				return closeUnauthorized, "credentials no longer valid"
 			}
@@ -127,6 +132,8 @@ func (h *Handler) streamChanges(
 				h.logger.WarnContext(ctx, "websocket re-authentication failed", slog.Any("error", err))
 				return websocket.StatusTryAgainLater, "try again later"
 			}
+
+			grant = g
 		}
 	}
 }

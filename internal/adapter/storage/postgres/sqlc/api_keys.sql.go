@@ -13,21 +13,31 @@ import (
 )
 
 const createAPIKey = `-- name: CreateAPIKey :exec
-INSERT INTO api_keys (id, user_id, name, token_hash, prefix, created_by, created_at, expires_at, last_used_at, revoked_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+INSERT INTO api_keys (
+    id, user_id, name, token_hash, prefix, created_by, created_at, expires_at, last_used_at, revoked_at,
+    all_scopes, scopes, all_projects, projects
+)
+VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+    $11, $12, $13, $14
+)
 `
 
 type CreateAPIKeyParams struct {
-	ID         uuid.UUID
-	UserID     uuid.UUID
-	Name       string
-	TokenHash  []byte
-	Prefix     string
-	CreatedBy  uuid.UUID
-	CreatedAt  time.Time
-	ExpiresAt  *time.Time
-	LastUsedAt *time.Time
-	RevokedAt  *time.Time
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	Name        string
+	TokenHash   []byte
+	Prefix      string
+	CreatedBy   uuid.UUID
+	CreatedAt   time.Time
+	ExpiresAt   *time.Time
+	LastUsedAt  *time.Time
+	RevokedAt   *time.Time
+	AllScopes   bool
+	Scopes      []string
+	AllProjects bool
+	Projects    []string
 }
 
 func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) error {
@@ -42,12 +52,16 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) erro
 		arg.ExpiresAt,
 		arg.LastUsedAt,
 		arg.RevokedAt,
+		arg.AllScopes,
+		arg.Scopes,
+		arg.AllProjects,
+		arg.Projects,
 	)
 	return err
 }
 
 const getAPIKey = `-- name: GetAPIKey :one
-SELECT id, user_id, name, token_hash, prefix, created_by, created_at, expires_at, last_used_at, revoked_at FROM api_keys WHERE id = $1
+SELECT id, user_id, name, token_hash, prefix, created_by, created_at, expires_at, last_used_at, revoked_at, all_scopes, scopes, all_projects, projects FROM api_keys WHERE id = $1
 `
 
 func (q *Queries) GetAPIKey(ctx context.Context, id uuid.UUID) (ApiKey, error) {
@@ -64,12 +78,16 @@ func (q *Queries) GetAPIKey(ctx context.Context, id uuid.UUID) (ApiKey, error) {
 		&i.ExpiresAt,
 		&i.LastUsedAt,
 		&i.RevokedAt,
+		&i.AllScopes,
+		&i.Scopes,
+		&i.AllProjects,
+		&i.Projects,
 	)
 	return i, err
 }
 
 const getAPIKeyByHash = `-- name: GetAPIKeyByHash :one
-SELECT id, user_id, name, token_hash, prefix, created_by, created_at, expires_at, last_used_at, revoked_at FROM api_keys WHERE token_hash = $1
+SELECT id, user_id, name, token_hash, prefix, created_by, created_at, expires_at, last_used_at, revoked_at, all_scopes, scopes, all_projects, projects FROM api_keys WHERE token_hash = $1
 `
 
 func (q *Queries) GetAPIKeyByHash(ctx context.Context, tokenHash []byte) (ApiKey, error) {
@@ -86,12 +104,16 @@ func (q *Queries) GetAPIKeyByHash(ctx context.Context, tokenHash []byte) (ApiKey
 		&i.ExpiresAt,
 		&i.LastUsedAt,
 		&i.RevokedAt,
+		&i.AllScopes,
+		&i.Scopes,
+		&i.AllProjects,
+		&i.Projects,
 	)
 	return i, err
 }
 
 const listAPIKeysByUser = `-- name: ListAPIKeysByUser :many
-SELECT id, user_id, name, token_hash, prefix, created_by, created_at, expires_at, last_used_at, revoked_at FROM api_keys WHERE user_id = $1 ORDER BY created_at DESC, id DESC
+SELECT id, user_id, name, token_hash, prefix, created_by, created_at, expires_at, last_used_at, revoked_at, all_scopes, scopes, all_projects, projects FROM api_keys WHERE user_id = $1 ORDER BY created_at DESC, id DESC
 `
 
 func (q *Queries) ListAPIKeysByUser(ctx context.Context, userID uuid.UUID) ([]ApiKey, error) {
@@ -114,6 +136,10 @@ func (q *Queries) ListAPIKeysByUser(ctx context.Context, userID uuid.UUID) ([]Ap
 			&i.ExpiresAt,
 			&i.LastUsedAt,
 			&i.RevokedAt,
+			&i.AllScopes,
+			&i.Scopes,
+			&i.AllProjects,
+			&i.Projects,
 		); err != nil {
 			return nil, err
 		}

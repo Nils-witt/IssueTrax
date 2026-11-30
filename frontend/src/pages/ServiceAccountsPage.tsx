@@ -4,11 +4,13 @@ import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Chip from '@mui/material/Chip';
+import Checkbox from '@mui/material/Checkbox';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
+import FormControlLabel from '@mui/material/FormControlLabel';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
@@ -19,15 +21,18 @@ import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
+import EditIcon from '@mui/icons-material/Edit';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useApiKeys, useCreateApiKey, useCreateServiceAccount, useRevokeApiKey, useServiceAccounts } from '../api/hooks';
-import type { ApiKey, CreatedApiKey, ServiceAccount } from '../api/types';
+import { useApiKeys, useCreateApiKey, useCreateServiceAccount, useRevokeApiKey, useServiceAccounts, useSetGrant } from '../api/hooks';
+import type { ApiKey, CreatedApiKey, Grant, ServiceAccount } from '../api/types';
 import { DateTime } from '../components/DateTime';
 import { ErrorMessage } from '../components/ErrorMessage';
+import { GrantEditor, GrantSummary } from '../components/GrantEditor';
 import { KeyText } from '../components/KeyText';
 import { Loading } from '../components/Loading';
-import { fieldErrorText } from '../lib/errors';
+import { fieldErrorText, fieldErrorTextUnder } from '../lib/errors';
+import { grantsNothing, keyGrantFrom } from '../lib/grants';
 
 /** Mirrors domain.NormalizeServiceAccountName for the live preview. */
 function normalizeName(raw: string): string {
@@ -104,6 +109,7 @@ function AccountCard({ account }: { account: ServiceAccount }) {
   const { t } = useTranslation();
   const keys = useApiKeys(account.id);
   const [creating, setCreating] = useState(false);
+  const [granting, setGranting] = useState(false);
 
   return (
     <Card variant="outlined">
@@ -120,12 +126,28 @@ function AccountCard({ account }: { account: ServiceAccount }) {
           </Button>
         </Stack>
 
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 2 }}>
+          <Typography variant="body2" color="text.secondary">
+            {t('grants.permissions')}
+          </Typography>
+          <GrantSummary grant={account.grant} />
+          <Button size="small" startIcon={<EditIcon />} onClick={() => setGranting(true)}>
+            {t('grants.edit')}
+          </Button>
+        </Stack>
+        {grantsNothing(account.grant) && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            {t('grants.noneWarning')}
+          </Alert>
+        )}
+
         <ErrorMessage error={keys.error} />
         {keys.isPending && <Loading />}
         {keys.data?.length === 0 && <Typography color="text.secondary">{t('serviceAccounts.noKeys')}</Typography>}
         {keys.data && keys.data.length > 0 && <KeyTable accountId={account.id} keys={keys.data} />}
       </CardContent>
       {creating && <CreateKeyDialog account={account} onClose={() => setCreating(false)} />}
+      {granting && <GrantDialog account={account} onClose={() => setGranting(false)} />}
     </Card>
   );
 }
@@ -156,6 +178,7 @@ function KeyTable({ accountId, keys }: { accountId: string; keys: ApiKey[] }) {
               <TableCell>{t('serviceAccounts.created')}</TableCell>
               <TableCell>{t('serviceAccounts.lastUsed')}</TableCell>
               <TableCell>{t('serviceAccounts.expires')}</TableCell>
+              <TableCell>{t('grants.permissions')}</TableCell>
               <TableCell>{t('serviceAccounts.status')}</TableCell>
               <TableCell />
             </TableRow>
@@ -175,6 +198,9 @@ function KeyTable({ accountId, keys }: { accountId: string; keys: ApiKey[] }) {
                   </TableCell>
                   <TableCell>{k.lastUsedAt ? <DateTime value={k.lastUsedAt} /> : t('serviceAccounts.never')}</TableCell>
                   <TableCell>{k.expiresAt ? <DateTime value={k.expiresAt} /> : t('serviceAccounts.never')}</TableCell>
+                  <TableCell>
+                    <GrantSummary grant={k.grant} forKey />
+                  </TableCell>
                   <TableCell>
                     <Chip size="small" variant="outlined" color={stateColor[state]} label={t(`serviceAccounts.${state}`)} />
                   </TableCell>
@@ -217,19 +243,63 @@ function endOfDay(date: string): string {
   return new Date(`${date}T23:59:59`).toISOString();
 }
 
+function GrantDialog({ account, onClose }: { account: ServiceAccount; onClose: () => void }) {
+  const { t } = useTranslation();
+  const setGrant = useSetGrant(account.id);
+  const [grant, setGrantValue] = useState<Grant>(account.grant);
+
+  const scopesError = fieldErrorTextUnder(t, setGrant.error, 'scopes');
+  const projectsError = fieldErrorTextUnder(t, setGrant.error, 'projects');
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    setGrant.mutate(grant, { onSuccess: onClose });
+  }
+
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+      <Box component="form" onSubmit={submit}>
+        <DialogTitle>
+          {t('grants.title')} · <Box component="span" sx={{ fontFamily: 'monospace' }}>{account.displayName}</Box>
+        </DialogTitle>
+        <DialogContent>
+          <Stack spacing={2}>
+            <DialogContentText>{t('grants.accountHint')}</DialogContentText>
+            <GrantEditor value={grant} onChange={setGrantValue} scopesError={scopesError} projectsError={projectsError} />
+            <ErrorMessage error={setGrant.error && !scopesError && !projectsError ? setGrant.error : null} />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose}>{t('app.cancel')}</Button>
+          <Button type="submit" variant="contained" loading={setGrant.isPending}>
+            {t('app.save')}
+          </Button>
+        </DialogActions>
+      </Box>
+    </Dialog>
+  );
+}
+
 function CreateKeyDialog({ account, onClose }: { account: ServiceAccount; onClose: () => void }) {
   const { t } = useTranslation();
   const create = useCreateApiKey(account.id);
   const [name, setName] = useState('');
   const [expires, setExpires] = useState('');
+  const [limited, setLimited] = useState(false);
+  const [grant, setGrant] = useState<Grant>(() => keyGrantFrom(account.grant));
   const [created, setCreated] = useState<CreatedApiKey | null>(null);
 
   const nameError = fieldErrorText(t, create.error, 'name');
   const expiresError = fieldErrorText(t, create.error, 'expiresAt');
+  const scopesError = fieldErrorTextUnder(t, create.error, 'scopes');
+  const projectsError = fieldErrorTextUnder(t, create.error, 'projects');
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    create.mutate({ name, expiresAt: expires ? endOfDay(expires) : null }, { onSuccess: setCreated });
+    create.mutate(
+      { name, expiresAt: expires ? endOfDay(expires) : null, grant: limited ? grant : undefined },
+      { onSuccess: setCreated },
+    );
   }
 
   // Once the token is shown, closing by backdrop or Escape is disabled so
@@ -289,7 +359,29 @@ function CreateKeyDialog({ account, onClose }: { account: ServiceAccount; onClos
               helperText={expiresError ?? t('serviceAccounts.expiresHint')}
               slotProps={{ inputLabel: { shrink: true } }}
             />
-            <ErrorMessage error={create.error && !nameError && !expiresError ? create.error : null} />
+            <Stack spacing={1}>
+              <FormControlLabel
+                control={<Checkbox checked={limited} onChange={(e) => setLimited(e.target.checked)} />}
+                label={t('grants.limitKey')}
+              />
+              {!limited && (
+                <Typography variant="body2" color="text.secondary">
+                  {t('grants.limitKeyHint')}
+                </Typography>
+              )}
+              {limited && (
+                <GrantEditor
+                  value={grant}
+                  onChange={setGrant}
+                  limit={account.grant}
+                  scopesError={scopesError}
+                  projectsError={projectsError}
+                />
+              )}
+            </Stack>
+            <ErrorMessage
+              error={create.error && !nameError && !expiresError && !scopesError && !projectsError ? create.error : null}
+            />
           </Stack>
         </DialogContent>
         <DialogActions>

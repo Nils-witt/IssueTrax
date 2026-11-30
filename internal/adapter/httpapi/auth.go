@@ -18,7 +18,7 @@ import (
 // header is judged by it alone, never by a cookie it may also carry.
 func (h *Handler) authed(next func(http.ResponseWriter, *http.Request, domain.User)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, err := h.authenticate(r)
+		user, grant, err := h.authenticate(r)
 		if err != nil {
 			if errors.Is(err, domain.ErrInvalidAPIKey) {
 				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
@@ -29,7 +29,7 @@ func (h *Handler) authed(next func(http.ResponseWriter, *http.Request, domain.Us
 			return
 		}
 
-		next(w, r, user)
+		next(w, withGrant(r, grant), user)
 	})
 }
 
@@ -46,15 +46,22 @@ func (h *Handler) sessionOnly(next func(http.ResponseWriter, *http.Request, doma
 	})
 }
 
-func (h *Handler) authenticate(r *http.Request) (domain.User, error) {
+// authenticate returns the caller and what it may do: everything for people
+// with a session, the key's grant for service accounts.
+func (h *Handler) authenticate(r *http.Request) (domain.User, domain.Grant, error) {
 	header := r.Header.Get("Authorization")
 	if header == "" {
-		return h.auth.Authenticate(r.Context(), h.cookies.sessionToken(r))
+		user, err := h.auth.Authenticate(r.Context(), h.cookies.sessionToken(r))
+		if err != nil {
+			return domain.User{}, domain.Grant{}, err
+		}
+
+		return user, domain.FullGrant(), nil
 	}
 
 	scheme, token, ok := strings.Cut(header, " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") {
-		return domain.User{}, domain.ErrInvalidAPIKey
+		return domain.User{}, domain.Grant{}, domain.ErrInvalidAPIKey
 	}
 
 	return h.auth.AuthenticateAPIKey(r.Context(), strings.TrimSpace(token))
@@ -146,9 +153,19 @@ type meResponse struct {
 	// Admin is true for members of the identity provider admin group; the
 	// SPA shows admin pages (audit log) only to them.
 	Admin bool `json:"admin"`
+	// Grant is what a service account's API key may do; absent for people,
+	// who may do everything.
+	Grant *grantResponse `json:"grant,omitempty"`
 }
 
-// me returns the signed-in user: GET /api/me.
-func (h *Handler) me(w http.ResponseWriter, _ *http.Request, user domain.User) {
-	writeJSON(w, http.StatusOK, meResponse{userResponse: toUserResponse(user), Admin: user.Admin})
+// me returns the caller: GET /api/me.
+func (h *Handler) me(w http.ResponseWriter, r *http.Request, user domain.User) {
+	resp := meResponse{userResponse: toUserResponse(user), Admin: user.Admin}
+
+	if user.IsServiceAccount() {
+		g := toGrantResponse(grantOf(r))
+		resp.Grant = &g
+	}
+
+	writeJSON(w, http.StatusOK, resp)
 }

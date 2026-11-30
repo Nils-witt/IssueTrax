@@ -78,6 +78,7 @@ const (
 	CodeInvalidAPIKey           = "invalid_api_key"
 	CodeSessionRequired         = "session_required"
 	CodeAdminRequired           = "admin_required"
+	CodeInsufficientScope       = "insufficient_scope"
 	CodePushDisabled            = "push_disabled"
 )
 
@@ -211,6 +212,8 @@ var (
 	ErrInvalidAPIKey     = &Error{kind: ErrUnauthenticated, Code: CodeInvalidAPIKey, Message: "invalid, expired or revoked api key"}
 	ErrSessionRequired   = &Error{kind: ErrForbidden, Code: CodeSessionRequired, Message: "this action requires a signed-in person, not an api key"}
 	ErrAdminRequired     = &Error{kind: ErrForbidden, Code: CodeAdminRequired, Message: "this action requires an administrator"}
+	// ErrInsufficientScope means an API key lacks the scope an action needs.
+	ErrInsufficientScope = &Error{kind: ErrForbidden, Code: CodeInsufficientScope, Message: "the api key is not granted this action"}
 	ErrPushDisabled      = &Error{kind: ErrConflict, Code: CodePushDisabled, Message: "push notifications are not configured on this server"}
 )
 

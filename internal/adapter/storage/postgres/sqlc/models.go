@@ -105,16 +105,20 @@ func (ns NullIssueStatus) Value() (driver.Value, error) {
 }
 
 type ApiKey struct {
-	ID         uuid.UUID
-	UserID     uuid.UUID
-	Name       string
-	TokenHash  []byte
-	Prefix     string
-	CreatedBy  uuid.UUID
-	CreatedAt  time.Time
-	ExpiresAt  *time.Time
-	LastUsedAt *time.Time
-	RevokedAt  *time.Time
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	Name        string
+	TokenHash   []byte
+	Prefix      string
+	CreatedBy   uuid.UUID
+	CreatedAt   time.Time
+	ExpiresAt   *time.Time
+	LastUsedAt  *time.Time
+	RevokedAt   *time.Time
+	AllScopes   bool
+	Scopes      []string
+	AllProjects bool
+	Projects    []string
 }
 
 type AssetTagCounter struct {
@@ -312,6 +316,14 @@ type PushSubscription struct {
 	P256dh    []byte
 	Auth      []byte
 	CreatedAt time.Time
+}
+
+type ServiceAccountGrant struct {
+	UserID      uuid.UUID
+	AllScopes   bool
+	Scopes      []string
+	AllProjects bool
+	Projects    []string
 }
 
 type Session struct {

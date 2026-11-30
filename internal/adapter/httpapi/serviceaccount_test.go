@@ -24,9 +24,20 @@ type apiKeyBody struct {
 	RevokedAt  *time.Time `json:"revokedAt"`
 }
 
-// newBot signs c in, creates the service account name and a key for it,
-// and returns the account and the key's token.
+const fullGrant = `{"allScopes":true,"allProjects":true}`
+
+// newBot uses the signed-in client c to create the service account name,
+// grant it everything and create a key for it, and returns the account and
+// the key with its token.
 func (e *testEnv) newBot(t *testing.T, c *http.Client, name string) (serviceAccountBody, apiKeyBody) {
+	t.Helper()
+
+	return e.newGrantedBot(t, c, name, fullGrant, "")
+}
+
+// newGrantedBot is like newBot but grants the account accountGrant and the
+// key keyGrant (JSON; empty for a key that inherits everything).
+func (e *testEnv) newGrantedBot(t *testing.T, c *http.Client, name, accountGrant, keyGrant string) (serviceAccountBody, apiKeyBody) {
 	t.Helper()
 
 	r := e.do(t, c, http.MethodPost, "/api/service-accounts", `{"name":"`+name+`"}`)
@@ -35,7 +46,14 @@ func (e *testEnv) newBot(t *testing.T, c *http.Client, name string) (serviceAcco
 	var bot serviceAccountBody
 	r.json(t, &bot)
 
-	r = e.do(t, c, http.MethodPost, "/api/service-accounts/"+bot.ID+"/keys", `{"name":"ci key"}`)
+	wantStatus(t, e.do(t, c, http.MethodPut, "/api/service-accounts/"+bot.ID+"/grant", accountGrant), http.StatusOK)
+
+	body := `{"name":"ci key"}`
+	if keyGrant != "" {
+		body = `{"name":"ci key","grant":` + keyGrant + `}`
+	}
+
+	r = e.do(t, c, http.MethodPost, "/api/service-accounts/"+bot.ID+"/keys", body)
 	wantStatus(t, r, http.StatusCreated)
 
 	if r.header.Get("Cache-Control") != "no-store" {
@@ -140,6 +158,7 @@ func (e *testEnv) wantBotCannotManage(t *testing.T, c *http.Client, bot serviceA
 		{http.MethodGet, "/api/service-accounts", ""},
 		{http.MethodPost, "/api/service-accounts", `{"name":"evil"}`},
 		{http.MethodPost, "/api/service-accounts/" + bot.ID + "/keys", `{"name":"more"}`},
+		{http.MethodPut, "/api/service-accounts/" + bot.ID + "/grant", fullGrant},
 		{http.MethodDelete, "/api/service-accounts/" + bot.ID + "/keys/" + key.ID, ""},
 	} {
 		r := e.do(t, c, req.method, req.path, req.body, bearer...)
@@ -196,4 +215,180 @@ func TestServiceAccounts_NotFound(t *testing.T) {
 
 	r = env.do(t, c, http.MethodPost, "/api/service-accounts/"+bot.ID+"/keys", `{"name":"x","expiresAt":"2000-01-01T00:00:00Z"}`)
 	wantStatus(t, r, http.StatusUnprocessableEntity)
+}
+
+type grantBody struct {
+	AllScopes   bool     `json:"allScopes"`
+	Scopes      []string `json:"scopes"`
+	AllProjects bool     `json:"allProjects"`
+	Projects    []string `json:"projects"`
+}
+
+func TestServiceAccounts_Grant(t *testing.T) {
+	t.Parallel()
+
+	env := newTestEnv(t)
+	c := newClient(t)
+	env.login(t, c, "/")
+	wantStatus(t, env.do(t, c, http.MethodPost, "/api/projects", `{"key":"TRAX","name":"IssueTrax"}`), http.StatusCreated)
+
+	r := env.do(t, c, http.MethodPost, "/api/service-accounts", `{"name":"ci"}`)
+	wantStatus(t, r, http.StatusCreated)
+
+	var bot struct {
+		serviceAccountBody
+
+		Grant grantBody `json:"grant"`
+	}
+	r.json(t, &bot)
+
+	if bot.Grant.AllScopes || bot.Grant.AllProjects || len(bot.Grant.Scopes) != 0 || bot.Grant.Scopes == nil {
+		t.Fatalf("new account grant = %+v, want nothing", bot.Grant)
+	}
+
+	r = env.do(t, c, http.MethodPut, "/api/service-accounts/"+bot.ID+"/grant", `{"scopes":["issues:write"],"projects":["trax"]}`)
+	wantStatus(t, r, http.StatusOK)
+	r.json(t, &bot)
+
+	if strings.Join(bot.Grant.Scopes, " ") != "issues:read issues:write" || strings.Join(bot.Grant.Projects, " ") != "TRAX" {
+		t.Fatalf("granted = %+v", bot.Grant)
+	}
+
+	for body, field := range map[string]string{
+		`{"scopes":["issues:delete"]}`: "scopes.0",
+		`{"projects":["NOPE"]}`:        "projects.0",
+	} {
+		r = env.do(t, c, http.MethodPut, "/api/service-accounts/"+bot.ID+"/grant", body)
+		wantStatus(t, r, http.StatusUnprocessableEntity)
+
+		if !strings.Contains(r.body, `"`+field+`"`) {
+			t.Fatalf("PUT grant %s: %s", body, r.body)
+		}
+	}
+
+	r = env.do(t, c, http.MethodPost, "/api/service-accounts/"+bot.ID+"/keys", `{"name":"wide","grant":{"scopes":["storage:read"]}}`)
+	wantStatus(t, r, http.StatusUnprocessableEntity)
+
+	if !strings.Contains(r.body, `"scopes":"out_of_range"`) {
+		t.Fatalf("key wider than account: %s", r.body)
+	}
+}
+
+func TestServiceAccounts_ScopesAreEnforced(t *testing.T) {
+	t.Parallel()
+
+	env := newTestEnv(t)
+	c := newClient(t)
+	env.login(t, c, "/")
+
+	for _, body := range []string{`{"key":"TRAX","name":"IssueTrax"}`, `{"key":"OPS","name":"Operations"}`} {
+		wantStatus(t, env.do(t, c, http.MethodPost, "/api/projects", body), http.StatusCreated)
+	}
+
+	wantStatus(t, env.do(t, c, http.MethodPost, "/api/projects/OPS/issues", `{"title":"Secret"}`), http.StatusCreated)
+
+	// The account may write issues anywhere; its key only reads TRAX.
+	_, key := env.newGrantedBot(t, c, "ci",
+		`{"scopes":["issues:write","projects:read"],"allProjects":true}`,
+		`{"scopes":["issues:read","projects:read"],"projects":["TRAX"]}`)
+	anon := newClient(t)
+	bearer := []string{"Authorization", "Bearer " + key.Token}
+
+	me := env.do(t, anon, http.MethodGet, "/api/me", "", bearer...)
+	wantStatus(t, me, http.StatusOK)
+
+	var meBody struct {
+		Grant *grantBody `json:"grant"`
+	}
+	me.json(t, &meBody)
+
+	if meBody.Grant == nil || strings.Join(meBody.Grant.Scopes, " ") != "issues:read projects:read" ||
+		strings.Join(meBody.Grant.Projects, " ") != "TRAX" {
+		t.Fatalf("GET /api/me grant = %s", me.body)
+	}
+
+	wantStatus(t, env.do(t, anon, http.MethodGet, "/api/projects/TRAX/issues", "", bearer...), http.StatusOK)
+
+	r := env.do(t, anon, http.MethodPost, "/api/projects/TRAX/issues", `{"title":"Nope"}`, bearer...)
+	wantStatus(t, r, http.StatusForbidden)
+
+	if r.errorCode(t) != "insufficient_scope" ||
+		r.header.Get("WWW-Authenticate") != `Bearer error="insufficient_scope", scope="issues:write"` {
+		t.Fatalf("write without scope: %v %s", r.header, r.body)
+	}
+
+	for _, path := range []string{"/api/projects/OPS", "/api/projects/ops/issues", "/api/projects/OPS/issues/1"} {
+		r = env.do(t, anon, http.MethodGet, path, "", bearer...)
+		wantStatus(t, r, http.StatusNotFound)
+
+		if r.errorCode(t) != "project_not_found" {
+			t.Fatalf("GET %s outside the grant: %s", path, r.body)
+		}
+	}
+
+	for _, path := range []string{"/api/storages", "/api/item-types", "/api/manufacturers", "/api/users"} {
+		wantStatus(t, env.do(t, anon, http.MethodGet, path, "", bearer...), http.StatusForbidden)
+	}
+
+	r = env.do(t, anon, http.MethodGet, "/api/projects", "", bearer...)
+	wantStatus(t, r, http.StatusOK)
+
+	var projects struct {
+		Items []struct {
+			Key string `json:"key"`
+		} `json:"items"`
+		Total int `json:"total"`
+	}
+	r.json(t, &projects)
+
+	if len(projects.Items) != 1 || projects.Items[0].Key != "TRAX" || projects.Total != 1 {
+		t.Fatalf("GET /api/projects = %s, want only TRAX", r.body)
+	}
+
+	// People are never limited.
+	wantStatus(t, env.do(t, c, http.MethodGet, "/api/projects/OPS/issues", ""), http.StatusOK)
+}
+
+func TestServiceAccounts_ProjectLimitedKeyCannotCreateProjects(t *testing.T) {
+	t.Parallel()
+
+	env := newTestEnv(t)
+	c := newClient(t)
+	env.login(t, c, "/")
+	wantStatus(t, env.do(t, c, http.MethodPost, "/api/projects", `{"key":"TRAX","name":"IssueTrax"}`), http.StatusCreated)
+
+	_, key := env.newGrantedBot(t, c, "ci", `{"allScopes":true,"projects":["TRAX"]}`, "")
+	bearer := []string{"Authorization", "Bearer " + key.Token}
+
+	r := env.do(t, newClient(t), http.MethodPost, "/api/projects", `{"key":"BOT","name":"Bot"}`, bearer...)
+	wantStatus(t, r, http.StatusForbidden)
+
+	if r.errorCode(t) != "insufficient_scope" {
+		t.Fatalf("create project: %s", r.body)
+	}
+}
+
+func TestServiceAccounts_UngrantedKeyCanOnlyIntrospect(t *testing.T) {
+	t.Parallel()
+
+	env := newTestEnv(t)
+	c := newClient(t)
+	env.login(t, c, "/")
+
+	r := env.do(t, c, http.MethodPost, "/api/service-accounts", `{"name":"ci"}`)
+
+	var bot serviceAccountBody
+	r.json(t, &bot)
+
+	r = env.do(t, c, http.MethodPost, "/api/service-accounts/"+bot.ID+"/keys", `{"name":"k"}`)
+	wantStatus(t, r, http.StatusCreated)
+
+	var key apiKeyBody
+	r.json(t, &key)
+
+	bearer := []string{"Authorization", "Bearer " + key.Token}
+	anon := newClient(t)
+
+	wantStatus(t, env.do(t, anon, http.MethodGet, "/api/me", "", bearer...), http.StatusOK)
+	wantStatus(t, env.do(t, anon, http.MethodGet, "/api/projects", "", bearer...), http.StatusForbidden)
 }

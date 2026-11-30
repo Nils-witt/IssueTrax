@@ -78,7 +78,7 @@ func testProjectsList(t *testing.T, newRepos NewRepositories) {
 	page := firstPage(t, 2)
 
 	for {
-		got, err := r.Projects.List(t.Context(), page)
+		got, err := r.Projects.List(t.Context(), domain.AllProjectAccess(), page)
 		must(t, err)
 
 		if got.Total != 5 {
@@ -100,14 +100,14 @@ func testProjectsList(t *testing.T, newRepos NewRepositories) {
 		t.Fatalf("names = %v, want %v", names, want)
 	}
 
-	empty, err := newRepos(t).Projects.List(t.Context(), firstPage(t, 0))
+	empty, err := newRepos(t).Projects.List(t.Context(), domain.AllProjectAccess(), firstPage(t, 0))
 	must(t, err)
 
 	if empty.Items == nil || len(empty.Items) != 0 || empty.Total != 0 || empty.NextCursor != "" {
 		t.Fatalf("empty List() = %#v", empty)
 	}
 
-	_, err = r.Projects.List(t.Context(), domain.PageRequest{Limit: 1, Cursor: "garbage!"})
+	_, err = r.Projects.List(t.Context(), domain.AllProjectAccess(), domain.PageRequest{Limit: 1, Cursor: "garbage!"})
 	wantErr(t, err, domain.ErrInvalid)
 }
 
@@ -133,4 +133,34 @@ func testProjectsAllocateIssueNumbers(t *testing.T, newRepos NewRepositories) {
 
 	_, err := r.Projects.AllocateIssueNumber(t.Context(), domain.ProjectID(newID()))
 	wantErr(t, err, domain.ErrProjectNotFound)
+}
+
+func testProjectsListWithinAccess(t *testing.T, newRepos NewRepositories) {
+	t.Helper()
+
+	r := newRepos(t)
+	for i, name := range []string{"e", "D", "c", "B", "a"} {
+		project(t, r, "P"+string(rune('A'+i)), name)
+	}
+
+	limited, err := r.Projects.List(t.Context(), domain.ProjectAccessTo("PB", "PD", "NOPE"), firstPage(t, 1))
+	must(t, err)
+
+	if len(limited.Items) != 1 || limited.Items[0].Key != "PD" || limited.Total != 2 || limited.NextCursor == "" {
+		t.Fatalf("List(PB, PD) first page = %+v, want [PD] of 2", limited)
+	}
+
+	limited, err = r.Projects.List(t.Context(), domain.ProjectAccessTo("PB", "PD", "NOPE"), pageOf(t, 1, limited.NextCursor))
+	must(t, err)
+
+	if len(limited.Items) != 1 || limited.Items[0].Key != "PB" || limited.NextCursor != "" {
+		t.Fatalf("List(PB, PD) second page = %+v, want [PB]", limited)
+	}
+
+	none, err := r.Projects.List(t.Context(), domain.ProjectAccessTo(), firstPage(t, 0))
+	must(t, err)
+
+	if len(none.Items) != 0 || none.Total != 0 {
+		t.Fatalf("List(no projects) = %+v", none)
+	}
 }

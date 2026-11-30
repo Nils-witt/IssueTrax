@@ -49,7 +49,7 @@ func (h *Handler) listProjects(w http.ResponseWriter, r *http.Request, _ domain.
 		return
 	}
 
-	projects, err := h.projects.List(r.Context(), page)
+	projects, err := h.projects.List(r.Context(), grantOf(r).ProjectAccess(), page)
 	if err != nil {
 		h.writeDomainError(w, r, err)
 		return
@@ -58,8 +58,13 @@ func (h *Handler) listProjects(w http.ResponseWriter, r *http.Request, _ domain.
 	writeJSON(w, http.StatusOK, toPageResponse(projects, toProjectResponse))
 }
 
-// POST /api/projects.
+// POST /api/projects. A key limited to some projects may not create more.
 func (h *Handler) createProject(w http.ResponseWriter, r *http.Request, user domain.User) {
+	if !grantOf(r).AllProjects {
+		h.writeDomainError(w, r, domain.ErrInsufficientScope)
+		return
+	}
+
 	var req createProjectRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		h.writeRequestError(w, r, err)

@@ -78,7 +78,7 @@ func TestNewAPIKey(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			k, err := domain.NewAPIKey(domain.APIKeyID{1}, domain.UserID{2}, tt.keyName, []byte("h"), "itx_abc", domain.UserID{3}, tt.expiresAt, testNow)
+			k, err := domain.NewAPIKey(domain.APIKeyID{1}, domain.UserID{2}, tt.keyName, []byte("h"), "itx_abc", domain.FullGrant(), domain.UserID{3}, tt.expiresAt, testNow)
 			wantFields(t, err, tt.fields)
 
 			if tt.fields == nil && (k.Name != "deploy" || !k.Active(testNow) || !k.CreatedAt.Equal(testNow)) {

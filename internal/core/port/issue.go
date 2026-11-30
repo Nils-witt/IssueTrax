@@ -84,22 +84,27 @@ type IssueService interface {
 	Get(ctx context.Context, project domain.ProjectKey, number int64) (IssueView, error)
 	List(ctx context.Context, project domain.ProjectKey, filter IssueFilter, page domain.PageRequest) (domain.Page[IssueView], error)
 	Update(ctx context.Context, actor domain.UserID, project domain.ProjectKey, number int64, in UpdateIssueInput) (IssueView, error)
-	// ListByStorageItem returns one page of the issues of any project and
-	// status linking item, newest first. An unknown item is
-	// domain.ErrStorageItemNotFound.
-	ListByStorageItem(ctx context.Context, item domain.StorageItemID, page domain.PageRequest) (domain.Page[IssueView], error)
+	// ListByStorageItem returns one page of the issues of any project
+	// within access and any status linking item, newest first. An unknown
+	// item is domain.ErrStorageItemNotFound.
+	ListByStorageItem(
+		ctx context.Context, item domain.StorageItemID, access domain.ProjectAccess, page domain.PageRequest,
+	) (domain.Page[IssueView], error)
 }
 
 // IssueRepository is the driven port for persisting issues.
 //
 // Get returns domain.ErrIssueNotFound. List receives a fully defaulted
 // filter (explicit statuses, explicit match modes; empty priorities match all) and orders by number
-// descending. ListByStorageItem spans all projects and statuses and orders
-// by creation time descending, then ID.
+// descending. ListByStorageItem spans all statuses and the projects within
+// access (Total counts only those) and orders by creation time descending,
+// then ID.
 type IssueRepository interface {
 	Create(ctx context.Context, issue domain.Issue) error
 	Update(ctx context.Context, issue domain.Issue) error
 	Get(ctx context.Context, project domain.ProjectID, number int64) (domain.Issue, error)
 	List(ctx context.Context, project domain.ProjectID, filter IssueFilter, page domain.PageRequest) (domain.Page[domain.Issue], error)
-	ListByStorageItem(ctx context.Context, item domain.StorageItemID, page domain.PageRequest) (domain.Page[domain.Issue], error)
+	ListByStorageItem(
+		ctx context.Context, item domain.StorageItemID, access domain.ProjectAccess, page domain.PageRequest,
+	) (domain.Page[domain.Issue], error)
 }

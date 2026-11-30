@@ -20,12 +20,13 @@ WHERE id = ANY (@ids::uuid[]);
 -- name: ListProjects :many
 SELECT id, key, name, description, created_at, updated_at
 FROM projects
-WHERE NOT @has_cursor::boolean OR (lower(name), id) > (@cursor_name::text, @cursor_id::uuid)
+WHERE (NOT @has_cursor::boolean OR (lower(name), id) > (@cursor_name::text, @cursor_id::uuid))
+  AND (@all_projects::boolean OR key = ANY(@project_keys::text[]))
 ORDER BY lower(name), id
 LIMIT @row_limit;
 
 -- name: CountProjects :one
-SELECT count(*) FROM projects;
+SELECT count(*) FROM projects WHERE @all_projects::boolean OR key = ANY(@project_keys::text[]);
 
 -- name: AllocateIssueNumber :one
 -- The row lock taken here serializes concurrent issue creation per project

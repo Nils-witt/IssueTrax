@@ -55,6 +55,7 @@ const (
 	AuditHardwareModelRestore AuditAction = "hardware_model.restore"
 
 	AuditServiceAccountCreate AuditAction = "service_account.create"
+	AuditServiceAccountGrant  AuditAction = "service_account.grant"
 	AuditAPIKeyCreate         AuditAction = "api_key.create"
 	AuditAPIKeyRevoke         AuditAction = "api_key.revoke" //nolint:gosec // an action name, not a credential
 )
@@ -68,7 +69,7 @@ var AuditActions = []AuditAction{
 	AuditItemTypeCreate, AuditItemTypeUpdate, AuditItemTypeDelete, AuditItemTypeRestore,
 	AuditManufacturerCreate, AuditManufacturerUpdate, AuditManufacturerDelete, AuditManufacturerRestore,
 	AuditHardwareModelCreate, AuditHardwareModelUpdate, AuditHardwareModelDelete, AuditHardwareModelRestore,
-	AuditServiceAccountCreate, AuditAPIKeyCreate, AuditAPIKeyRevoke,
+	AuditServiceAccountCreate, AuditServiceAccountGrant, AuditAPIKeyCreate, AuditAPIKeyRevoke,
 }
 
 // Valid reports whether a is a known action.

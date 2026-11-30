@@ -244,14 +244,17 @@ func (r *IssueRepository) List(
 // ListByStorageItem returns one page of the issues of any project linking
 // item, newest first.
 func (r *IssueRepository) ListByStorageItem(
-	ctx context.Context, item domain.StorageItemID, page domain.PageRequest,
+	ctx context.Context, item domain.StorageItemID, access domain.ProjectAccess, page domain.PageRequest,
 ) (domain.Page[domain.Issue], error) {
 	cursor, has, err := domain.DecodeCursor[domain.LinkedIssueCursor](page.Cursor)
 	if err != nil {
 		return domain.Page[domain.Issue]{}, err
 	}
 
-	params := sqlc.ListIssuesByStorageItemParams{StorageItemID: uuid.UUID(item), HasCursor: has, RowLimit: pageLimit(page.Limit)}
+	all, keys := accessParams(access)
+	params := sqlc.ListIssuesByStorageItemParams{
+		StorageItemID: uuid.UUID(item), AllProjects: all, ProjectKeys: keys, HasCursor: has, RowLimit: pageLimit(page.Limit),
+	}
 
 	if has {
 		id, err := uuid.Parse(cursor.ID)
@@ -272,7 +275,9 @@ func (r *IssueRepository) ListByStorageItem(
 			return fmt.Errorf("select issues by storage item: %w", err)
 		}
 
-		if result.Total, err = q.CountIssuesByStorageItem(ctx, params.StorageItemID); err != nil {
+		if result.Total, err = q.CountIssuesByStorageItem(ctx, sqlc.CountIssuesByStorageItemParams{
+			StorageItemID: params.StorageItemID, AllProjects: all, ProjectKeys: keys,
+		}); err != nil {
 			return fmt.Errorf("count issues by storage item: %w", err)
 		}
 

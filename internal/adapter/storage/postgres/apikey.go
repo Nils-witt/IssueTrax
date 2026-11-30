@@ -26,16 +26,20 @@ func NewAPIKeyRepository(db *DB) *APIKeyRepository { return &APIKeyRepository{db
 // Create inserts key.
 func (r *APIKeyRepository) Create(ctx context.Context, k domain.APIKey) error {
 	err := r.db.queries(ctx).CreateAPIKey(ctx, sqlc.CreateAPIKeyParams{
-		ID:         uuid.UUID(k.ID),
-		UserID:     uuid.UUID(k.UserID),
-		Name:       k.Name,
-		TokenHash:  k.TokenHash,
-		Prefix:     k.Prefix,
-		CreatedBy:  uuid.UUID(k.CreatedBy),
-		CreatedAt:  k.CreatedAt,
-		ExpiresAt:  k.ExpiresAt,
-		LastUsedAt: k.LastUsedAt,
-		RevokedAt:  k.RevokedAt,
+		ID:          uuid.UUID(k.ID),
+		UserID:      uuid.UUID(k.UserID),
+		Name:        k.Name,
+		TokenHash:   k.TokenHash,
+		Prefix:      k.Prefix,
+		CreatedBy:   uuid.UUID(k.CreatedBy),
+		CreatedAt:   k.CreatedAt,
+		ExpiresAt:   k.ExpiresAt,
+		LastUsedAt:  k.LastUsedAt,
+		RevokedAt:   k.RevokedAt,
+		AllScopes:   k.Grant.AllScopes,
+		Scopes:      scopeStrings(k.Grant.Scopes),
+		AllProjects: k.Grant.AllProjects,
+		Projects:    projectStrings(k.Grant.Projects),
 	})
 	if err != nil {
 		return fmt.Errorf("insert api key: %w", err)
@@ -115,6 +119,7 @@ func toAPIKey(row sqlc.ApiKey) domain.APIKey {
 		ExpiresAt:  utcPtr(row.ExpiresAt),
 		LastUsedAt: utcPtr(row.LastUsedAt),
 		RevokedAt:  utcPtr(row.RevokedAt),
+		Grant:      toGrant(row.AllScopes, row.Scopes, row.AllProjects, row.Projects),
 	}
 }
 

@@ -30,7 +30,11 @@ type APIKey struct {
 	// TokenHash is the SHA-256 of the token.
 	TokenHash []byte
 	// Prefix is the start of the token, safe to display ("itx_AbCd1234").
-	Prefix     string
+	Prefix string
+	// Grant narrows what the key may do; the key never gets more than its
+	// service account (see Grant.Intersect), so AllScopes and AllProjects
+	// mean "whatever the account is granted".
+	Grant      Grant
 	CreatedBy  UserID
 	CreatedAt  time.Time
 	ExpiresAt  *time.Time
@@ -41,7 +45,8 @@ type APIKey struct {
 // NewAPIKey validates and builds a key for the service account owner.
 // expiresAt is optional but must lie in the future.
 func NewAPIKey(
-	id APIKeyID, owner UserID, name string, tokenHash []byte, prefix string, createdBy UserID, expiresAt *time.Time, now time.Time,
+	id APIKeyID, owner UserID, name string, tokenHash []byte, prefix string, grant Grant, createdBy UserID,
+	expiresAt *time.Time, now time.Time,
 ) (APIKey, error) {
 	f := fieldErrors{}
 	name = checkRequiredText(f, "name", name, maxAPIKeyNameRunes)
@@ -55,7 +60,7 @@ func NewAPIKey(
 	}
 
 	return APIKey{
-		ID: id, UserID: owner, Name: name, TokenHash: tokenHash, Prefix: prefix,
+		ID: id, UserID: owner, Name: name, TokenHash: tokenHash, Prefix: prefix, Grant: grant,
 		CreatedBy: createdBy, CreatedAt: now, ExpiresAt: expiresAt,
 	}, nil
 }

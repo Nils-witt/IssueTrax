@@ -29,7 +29,7 @@ func toStorageItemRefResponse(i domain.StorageItem) storageItemRefResponse {
 }
 
 // GET /api/storage-items/{id}/issues?limit=&cursor= lists the issues of
-// every project linking the item, newest first.
+// every project the caller reaches linking the item, newest first.
 func (h *Handler) listStorageItemIssues(w http.ResponseWriter, r *http.Request, _ domain.User) {
 	id, ok := storageItemPathID(r)
 	if !ok {
@@ -43,7 +43,7 @@ func (h *Handler) listStorageItemIssues(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	issues, err := h.issues.ListByStorageItem(r.Context(), id, page)
+	issues, err := h.issues.ListByStorageItem(r.Context(), id, grantOf(r).ProjectAccess(), page)
 	if err != nil {
 		h.writeDomainError(w, r, err)
 		return

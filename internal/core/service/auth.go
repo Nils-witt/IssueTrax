@@ -182,47 +182,52 @@ func (s *AuthService) Authenticate(ctx context.Context, token string) (domain.Us
 }
 
 // AuthenticateAPIKey resolves an API key token to its service account and
-// records when the key was last used.
-func (s *AuthService) AuthenticateAPIKey(ctx context.Context, token string) (domain.User, error) {
+// what the key may do, and records when the key was last used.
+func (s *AuthService) AuthenticateAPIKey(ctx context.Context, token string) (domain.User, domain.Grant, error) {
 	if !strings.HasPrefix(token, domain.APIKeyTokenPrefix) {
-		return domain.User{}, domain.ErrInvalidAPIKey
+		return domain.User{}, domain.Grant{}, domain.ErrInvalidAPIKey
 	}
 
 	key, err := s.repos.APIKeys.GetByHash(ctx, hashToken(token))
 	if errors.Is(err, domain.ErrAPIKeyNotFound) {
-		return domain.User{}, domain.ErrInvalidAPIKey
+		return domain.User{}, domain.Grant{}, domain.ErrInvalidAPIKey
 	}
 
 	if err != nil {
-		return domain.User{}, fmt.Errorf("get api key: %w", err)
+		return domain.User{}, domain.Grant{}, fmt.Errorf("get api key: %w", err)
 	}
 
 	now := s.opts.now()
 	if !key.Active(now) {
-		return domain.User{}, domain.ErrInvalidAPIKey
+		return domain.User{}, domain.Grant{}, domain.ErrInvalidAPIKey
 	}
 
 	user, err := s.repos.Users.Get(ctx, key.UserID)
 	if errors.Is(err, domain.ErrUserNotFound) {
-		return domain.User{}, domain.ErrInvalidAPIKey
+		return domain.User{}, domain.Grant{}, domain.ErrInvalidAPIKey
 	}
 
 	if err != nil {
-		return domain.User{}, fmt.Errorf("get api key user: %w", err)
+		return domain.User{}, domain.Grant{}, fmt.Errorf("get api key user: %w", err)
 	}
 
 	// Only service accounts may use keys; people sign in via the IdP.
 	if !user.IsServiceAccount() {
-		return domain.User{}, domain.ErrInvalidAPIKey
+		return domain.User{}, domain.Grant{}, domain.ErrInvalidAPIKey
+	}
+
+	grants, err := s.repos.Grants.GetMany(ctx, []domain.UserID{user.ID})
+	if err != nil {
+		return domain.User{}, domain.Grant{}, fmt.Errorf("get service account grant: %w", err)
 	}
 
 	if key.TouchLastUsed(now) {
 		if err := s.repos.APIKeys.Update(ctx, key); err != nil {
-			return domain.User{}, fmt.Errorf("record api key use: %w", err)
+			return domain.User{}, domain.Grant{}, fmt.Errorf("record api key use: %w", err)
 		}
 	}
 
-	return user, nil
+	return user, grants[user.ID].Intersect(key.Grant), nil
 }
 
 // Logout deletes the session and returns where to end the IdP session.

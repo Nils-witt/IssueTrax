@@ -87,6 +87,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		Users:             memory.NewUserRepository(store),
 		Sessions:          memory.NewSessionRepository(store),
 		APIKeys:           memory.NewAPIKeyRepository(store),
+		Grants:            memory.NewGrantRepository(store),
 		Audit:             memory.NewAuditRepository(store),
 		PushSubscriptions: memory.NewPushSubscriptionRepository(store),
 	}

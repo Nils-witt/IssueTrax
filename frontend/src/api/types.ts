@@ -64,6 +64,7 @@ export const auditActions = [
   'item_type.delete',
   'item_type.restore',
   'service_account.create',
+  'service_account.grant',
   'api_key.create',
   'api_key.revoke',
 ] as const;
@@ -96,11 +97,42 @@ export interface AuditFilter {
   actor: string | null;
 }
 
+/** Every scope, in display order (mirrors domain.AllScopes). */
+export const scopes = [
+  'projects:read',
+  'projects:write',
+  'issues:read',
+  'issues:write',
+  'comments:write',
+  'attachments:write',
+  'storage:read',
+  'storage:write',
+  'catalog:read',
+  'catalog:write',
+  'users:read',
+] as const;
+
+export type Scope = (typeof scopes)[number];
+
+/**
+ * What a service account or API key may do. On a key, allScopes and
+ * allProjects mean "whatever the account may do".
+ */
+export interface Grant {
+  allScopes: boolean;
+  /** Includes implied scopes (write implies read); empty when allScopes. */
+  scopes: Scope[];
+  allProjects: boolean;
+  /** Project keys the project scopes reach; empty when allProjects. */
+  projects: string[];
+}
+
 /** A service account: the user "bot-<name>". */
 export interface ServiceAccount extends User {
   /** The name without "bot-". */
   name: string;
   createdAt: string;
+  grant: Grant;
 }
 
 export interface ApiKey {
@@ -113,6 +145,8 @@ export interface ApiKey {
   expiresAt: string | null;
   lastUsedAt: string | null;
   revokedAt: string | null;
+  /** The key's own grant; its account's grant still applies. */
+  grant: Grant;
 }
 
 /** A freshly created key; the token is never shown again. */
@@ -124,6 +158,8 @@ export interface CreateApiKeyInput {
   name: string;
   /** RFC 3339; omitted or null for no expiry. */
   expiresAt?: string | null;
+  /** Narrows the key; omitted, it may do whatever its account may do. */
+  grant?: Grant;
 }
 
 export interface Project {
