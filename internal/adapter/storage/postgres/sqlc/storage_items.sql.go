@@ -103,10 +103,10 @@ func (q *Queries) CountStorageItems(ctx context.Context, arg CountStorageItemsPa
 const createStorageItem = `-- name: CreateStorageItem :exec
 INSERT INTO storage_items (
     id, asset_tag, storage_id, item_type_id, name, description, usable, order_date, commissioned_at,
-    decommissioned_at, decommissioning_reason, responsible_id, created_at, updated_at, deleted_at
+    decommissioned_at, decommissioning_reason, responsible_id, attributes, created_at, updated_at, deleted_at
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9,
-    $10, $11, $12, $13, $14, $15
+    $10, $11, $12, $13, $14, $15, $16
 )
 `
 
@@ -123,6 +123,7 @@ type CreateStorageItemParams struct {
 	DecommissionedAt      *time.Time
 	DecommissioningReason string
 	ResponsibleID         pgtype.UUID
+	Attributes            []byte
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
 	DeletedAt             *time.Time
@@ -142,6 +143,7 @@ func (q *Queries) CreateStorageItem(ctx context.Context, arg CreateStorageItemPa
 		arg.DecommissionedAt,
 		arg.DecommissioningReason,
 		arg.ResponsibleID,
+		arg.Attributes,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 		arg.DeletedAt,
@@ -165,7 +167,7 @@ func (q *Queries) DeleteStorageItemModulesExcept(ctx context.Context, arg Delete
 }
 
 const getStorageItemsByIDs = `-- name: GetStorageItemsByIDs :many
-SELECT id, asset_tag, storage_id, item_type_id, name, description, usable, order_date, commissioned_at, decommissioned_at, decommissioning_reason, responsible_id, created_at, updated_at, deleted_at FROM storage_items WHERE id = ANY ($1::uuid[])
+SELECT id, asset_tag, storage_id, item_type_id, name, description, usable, order_date, commissioned_at, decommissioned_at, decommissioning_reason, responsible_id, created_at, updated_at, deleted_at, attributes FROM storage_items WHERE id = ANY ($1::uuid[])
 `
 
 // Items, deleted ones included.
@@ -194,6 +196,7 @@ func (q *Queries) GetStorageItemsByIDs(ctx context.Context, ids []uuid.UUID) ([]
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.Attributes,
 		); err != nil {
 			return nil, err
 		}
@@ -483,7 +486,7 @@ WITH RECURSIVE subtree (id) AS (
     UNION
     SELECT it.id FROM item_types it JOIN types p ON it.parent_id = p.id WHERE $14::boolean
 )
-SELECT i.id, i.asset_tag, i.storage_id, i.item_type_id, i.name, i.description, i.usable, i.order_date, i.commissioned_at, i.decommissioned_at, i.decommissioning_reason, i.responsible_id, i.created_at, i.updated_at, i.deleted_at FROM storage_items i
+SELECT i.id, i.asset_tag, i.storage_id, i.item_type_id, i.name, i.description, i.usable, i.order_date, i.commissioned_at, i.decommissioned_at, i.decommissioning_reason, i.responsible_id, i.created_at, i.updated_at, i.deleted_at, i.attributes FROM storage_items i
 WHERE ($1::uuid IS NULL OR i.storage_id IN (SELECT id FROM subtree))
   AND ($2::uuid IS NULL OR i.item_type_id IN (SELECT id FROM types))
   AND (i.deleted_at IS NOT NULL) = $3::boolean
@@ -582,6 +585,7 @@ func (q *Queries) ListStorageItems(ctx context.Context, arg ListStorageItemsPara
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.Attributes,
 		); err != nil {
 			return nil, err
 		}
@@ -639,8 +643,8 @@ UPDATE storage_items
 SET storage_id = $1, item_type_id = $2, name = $3, description = $4,
     usable = $5, order_date = $6, commissioned_at = $7,
     decommissioned_at = $8, decommissioning_reason = $9,
-    responsible_id = $10, updated_at = $11, deleted_at = $12
-WHERE id = $13
+    responsible_id = $10, attributes = $11, updated_at = $12, deleted_at = $13
+WHERE id = $14
 `
 
 type UpdateStorageItemParams struct {
@@ -654,6 +658,7 @@ type UpdateStorageItemParams struct {
 	DecommissionedAt      *time.Time
 	DecommissioningReason string
 	ResponsibleID         pgtype.UUID
+	Attributes            []byte
 	UpdatedAt             time.Time
 	DeletedAt             *time.Time
 	ID                    uuid.UUID
@@ -672,6 +677,7 @@ func (q *Queries) UpdateStorageItem(ctx context.Context, arg UpdateStorageItemPa
 		arg.DecommissionedAt,
 		arg.DecommissioningReason,
 		arg.ResponsibleID,
+		arg.Attributes,
 		arg.UpdatedAt,
 		arg.DeletedAt,
 		arg.ID,

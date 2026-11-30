@@ -1,5 +1,5 @@
 // In-place editors for one section of a storage item each: general fields,
-// lifecycle dates, or a single module. Each saves only its own part.
+// lifecycle dates, attributes, or a single module. Each saves only its own part.
 import Alert from '@mui/material/Alert';
 import Autocomplete from '@mui/material/Autocomplete';
 import Button from '@mui/material/Button';
@@ -15,6 +15,8 @@ import { ApiError } from '../api/client';
 import { useItemType, useUpdateStorageItem, useUsers } from '../api/hooks';
 import { isMultiModule, type ItemTypeRef, type ModuleDefault, type ModuleInput, type ModuleKind, type StorageItem, type UpdateStorageItemInput, type User } from '../api/types';
 import { ErrorMessage } from '../components/ErrorMessage';
+import { AttributesEditor as AttributeRowsEditor } from '../components/AttributesEditor';
+import { attributeRows, rowsToAttributes } from '../lib/attributes';
 import { ItemTypePicker } from '../components/ItemTypePicker';
 import { ModuleCard, ModulesTooFew } from '../components/ModuleEditors';
 import { fieldErrorText } from '../lib/errors';
@@ -265,6 +267,23 @@ export function LifecycleEditor({ item, onDone }: EditorProps) {
           />
         </Grid>
       </Grid>
+    </SectionForm>
+  );
+}
+
+/** The free-form attributes, replaced as a whole on save. */
+export function AttributesEditor({ item, onDone }: EditorProps) {
+  const { update, save } = useSave(item, onDone);
+  const [rows, setRows] = useState(() => attributeRows(item.attributes));
+  const attributes = rowsToAttributes(rows);
+
+  const submit = () => {
+    if (attributes) save({ attributes });
+  };
+
+  return (
+    <SectionForm update={update} onSubmit={submit} onCancel={onDone} canSave={!!attributes}>
+      <AttributeRowsEditor rows={rows} onChange={setRows} error={update.error} />
     </SectionForm>
   );
 }

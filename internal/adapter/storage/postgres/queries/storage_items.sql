@@ -1,10 +1,10 @@
 -- name: CreateStorageItem :exec
 INSERT INTO storage_items (
     id, asset_tag, storage_id, item_type_id, name, description, usable, order_date, commissioned_at,
-    decommissioned_at, decommissioning_reason, responsible_id, created_at, updated_at, deleted_at
+    decommissioned_at, decommissioning_reason, responsible_id, attributes, created_at, updated_at, deleted_at
 ) VALUES (
     @id, @asset_tag, @storage_id, @item_type_id, @name, @description, @usable, @order_date, @commissioned_at,
-    @decommissioned_at, @decommissioning_reason, @responsible_id, @created_at, @updated_at, @deleted_at
+    @decommissioned_at, @decommissioning_reason, @responsible_id, @attributes, @created_at, @updated_at, @deleted_at
 );
 
 -- name: UpdateStorageItem :execrows
@@ -13,7 +13,7 @@ UPDATE storage_items
 SET storage_id = @storage_id, item_type_id = @item_type_id, name = @name, description = @description,
     usable = @usable, order_date = @order_date, commissioned_at = @commissioned_at,
     decommissioned_at = @decommissioned_at, decommissioning_reason = @decommissioning_reason,
-    responsible_id = @responsible_id, updated_at = @updated_at, deleted_at = @deleted_at
+    responsible_id = @responsible_id, attributes = @attributes, updated_at = @updated_at, deleted_at = @deleted_at
 WHERE id = @id;
 
 -- name: GetStorageItemsByIDs :many

@@ -24,13 +24,15 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useDeleteStorageItem, useRestoreStorageItem, useStorage, useStorageItem, useStorageItemIssues } from '../api/hooks';
 import { isMultiModule, moduleKinds, type CatalogRef, type IPConfig, type IPv4Mode, type IPv6Mode, type Module, type ModuleKind, type StorageItem } from '../api/types';
+import { AttributeValue } from '../components/AttributesEditor';
 import { DateTime } from '../components/DateTime';
 import { ErrorMessage } from '../components/ErrorMessage';
 import { KeyText } from '../components/KeyText';
 import { Loading } from '../components/Loading';
 import { StatusBadge } from '../components/StatusBadge';
+import { isWideValue } from '../lib/attributes';
 import { storageItemLabel } from '../lib/format';
-import { GeneralEditor, LifecycleEditor, ModuleEditor } from './StorageItemEditors';
+import { AttributesEditor, GeneralEditor, LifecycleEditor, ModuleEditor } from './StorageItemEditors';
 
 type T = ReturnType<typeof useTranslation>['t'];
 
@@ -179,6 +181,24 @@ export function StorageItemDetails({ id, onMove, onSelectStorage }: DetailsProps
                       {item.decommissioningReason}
                     </Field>
                   )}
+                </Fields>
+              )}
+            </Section>
+
+            <Section title={t('attributes.title')} action={editButton('attributes', t('attributes.title'))}>
+              {isEditing('attributes') ? (
+                <AttributesEditor item={item} onDone={() => toggle('attributes', false)} />
+              ) : Object.keys(item.attributes).length === 0 ? (
+                <Typography color="text.secondary">{t('attributes.none')}</Typography>
+              ) : (
+                <Fields>
+                  {Object.keys(item.attributes)
+                    .sort()
+                    .map((key) => (
+                      <Field key={key} label={key} wide={isWideValue(item.attributes[key])}>
+                        <AttributeValue value={item.attributes[key]} />
+                      </Field>
+                    ))}
                 </Fields>
               )}
             </Section>

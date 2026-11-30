@@ -2565,6 +2565,7 @@ components:
         - decommissionedAt
         - decommissioningReason
         - personResponsible
+        - attributes
         - modules
         - createdAt
         - updatedAt
@@ -2585,6 +2586,7 @@ components:
           oneOf:
             - { $ref: "#/components/schemas/User" }
             - { type: "null" }
+        attributes: { $ref: "#/components/schemas/StorageItemAttributes" }
         modules:
           type: array
           items: { $ref: "#/components/schemas/Module" }
@@ -2613,6 +2615,7 @@ components:
         decommissionedAt: { type: [string, "null"], format: date-time }
         decommissioningReason: { type: string, maxLength: 1000 }
         personResponsibleId: { type: [string, "null"], format: uuid, description: A person; service accounts are rejected. }
+        attributes: { $ref: "#/components/schemas/StorageItemAttributes" }
         modules: { type: array, items: { $ref: "#/components/schemas/ModuleInput" } }
 
     UpdateStorageItem:
@@ -2629,7 +2632,22 @@ components:
         decommissionedAt: { type: [string, "null"], format: date-time }
         decommissioningReason: { type: string, maxLength: 1000 }
         personResponsibleId: { type: [string, "null"], format: uuid }
+        attributes:
+          allOf: [{ $ref: "#/components/schemas/StorageItemAttributes" }]
+          description: Replaces all attributes.
         modules: { type: array, items: { $ref: "#/components/schemas/ModuleInput" }, description: Replaces all module instances. }
+
+    StorageItemAttributes:
+      type: object
+      description: >-
+        Free-form properties: each key maps to any JSON value. Keys are 1-100
+        characters without leading/trailing spaces or control characters; at
+        most 100 attributes, each value at most 16 KiB. Values are returned
+        compacted with object keys sorted. Validation errors use the field
+        `attributes` (too many) or `attributes.<key>` (`invalid`, `too_long`).
+      maxProperties: 100
+      additionalProperties: true
+      example: { rack: { row: 2, col: "B" }, spare: true }
 
     StorageItemPage:
       type: object

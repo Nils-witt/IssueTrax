@@ -1,6 +1,7 @@
 package storagetest
 
 import (
+	"encoding/json"
 	"net/netip"
 	"slices"
 	"testing"
@@ -138,6 +139,11 @@ func testStorageItemsCreateGetAndUpdate(t *testing.T, newRepos NewRepositories) 
 		ID: domain.StorageItemID(newID()), AssetTag: "NET-00001", StorageID: st.ID, TypeID: sw.ID, Name: coreSwitch,
 		Description: "rack 1", Usable: true, OrderDate: &ordered, CommissionedAt: &now, ResponsibleID: &ada.ID,
 		Modules: fullModules(t, r), CreatedAt: now, UpdatedAt: now,
+		Attributes: domain.Attributes{
+			"rack":  json.RawMessage(`{"a":"x<y","position":[1,2],"zz":null}`),
+			"large": json.RawMessage(`12345678901234567890.25`),
+			"note":  json.RawMessage(`"spare"`),
+		},
 	}
 	must(t, r.StorageItems.Create(t.Context(), item))
 
@@ -152,6 +158,7 @@ func testStorageItemsCreateGetAndUpdate(t *testing.T, newRepos NewRepositories) 
 	item.StorageID, item.TypeID, item.Name, item.Description, item.Usable = other.ID, router.ID, "Old switch", "", false
 	item.OrderDate, item.DecommissionedAt, item.DecommissioningReason, item.ResponsibleID = nil, &later, "broken", nil
 	item.Modules = item.Modules[:1]
+	item.Attributes = domain.Attributes{"note": json.RawMessage(`true`)}
 	item.UpdatedAt, item.DeletedAt = later, &later
 	must(t, r.StorageItems.Update(t.Context(), item))
 

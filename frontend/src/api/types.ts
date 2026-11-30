@@ -481,6 +481,12 @@ export interface ModuleInput {
   networkInterface?: NetworkInterfaceInput;
 }
 
+/** Any JSON value. */
+export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+
+/** Free-form item properties: key → JSON value. */
+export type Attributes = Record<string, JsonValue>;
+
 /** A thing kept in a storage. Deleting only sets deletedAt. */
 export interface StorageItem {
   id: string;
@@ -496,6 +502,8 @@ export interface StorageItem {
   decommissionedAt: string | null;
   decommissioningReason: string;
   personResponsible: User | null;
+  /** Free-form properties: each key maps to any JSON value. */
+  attributes: Attributes;
   /** In display order: by kind, primary first, then by name. */
   modules: Module[];
   createdAt: string;
@@ -515,6 +523,8 @@ export interface CreateStorageItemInput {
   decommissionedAt?: string | null;
   decommissioningReason?: string;
   personResponsibleId?: string | null;
+  /** Replaces all attributes on update. */
+  attributes?: Attributes;
   modules?: ModuleInput[];
 }
 

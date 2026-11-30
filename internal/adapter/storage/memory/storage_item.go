@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"slices"
@@ -278,6 +279,13 @@ func cloneStorageItem(item domain.StorageItem) domain.StorageItem {
 	item.DecommissionedAt = clonePtr(item.DecommissionedAt)
 	item.ResponsibleID = clonePtr(item.ResponsibleID)
 	item.DeletedAt = clonePtr(item.DeletedAt)
+
+	attrs := make(domain.Attributes, len(item.Attributes))
+	for k, v := range item.Attributes {
+		attrs[k] = bytes.Clone(v)
+	}
+
+	item.Attributes = attrs
 
 	modules := make([]domain.Module, 0, len(item.Modules))
 	for _, m := range item.Modules {

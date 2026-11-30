@@ -2,6 +2,7 @@ package port
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"nilswitt.dev/issuetrax/internal/core/domain"
@@ -21,12 +22,14 @@ type CreateStorageItemInput struct {
 	DecommissionedAt      *time.Time
 	DecommissioningReason string
 	ResponsibleID         *domain.UserID
+	Attributes            map[string]json.RawMessage
 	Modules               []domain.ModuleParams
 }
 
 // UpdateStorageItemInput is a partial update; nil fields stay unchanged.
 // StorageID moves the item; Modules replaces all module instances (pass an
-// instance's ID to keep it). The asset tag cannot change.
+// instance's ID to keep it); Attributes replaces all attributes. The asset
+// tag cannot change.
 type UpdateStorageItemInput struct {
 	Name                  *string
 	Description           *string
@@ -38,6 +41,7 @@ type UpdateStorageItemInput struct {
 	DecommissionedAt      *domain.StorageItemDateChange
 	DecommissioningReason *string
 	Responsible           *domain.StorageItemResponsibleChange
+	Attributes            *map[string]json.RawMessage
 	Modules               *[]domain.ModuleParams
 }
 

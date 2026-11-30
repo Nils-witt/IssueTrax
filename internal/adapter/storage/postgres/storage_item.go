@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/netip"
@@ -30,6 +31,11 @@ func NewStorageItemRepository(db *DB) *StorageItemRepository { return &StorageIt
 
 // Create inserts item with its modules.
 func (r *StorageItemRepository) Create(ctx context.Context, item domain.StorageItem) error {
+	attrs, err := marshalAttributes(item.Attributes)
+	if err != nil {
+		return err
+	}
+
 	return r.db.WithinTx(ctx, func(ctx context.Context) error {
 		q := r.db.queries(ctx)
 
@@ -38,7 +44,7 @@ func (r *StorageItemRepository) Create(ctx context.Context, item domain.StorageI
 			ItemTypeID: uuid.UUID(item.TypeID), Name: item.Name, Description: item.Description, Usable: item.Usable,
 			OrderDate: item.OrderDate, CommissionedAt: item.CommissionedAt, DecommissionedAt: item.DecommissionedAt,
 			DecommissioningReason: item.DecommissioningReason, ResponsibleID: toPgUserID(item.ResponsibleID),
-			CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt, DeletedAt: item.DeletedAt,
+			Attributes: attrs, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt, DeletedAt: item.DeletedAt,
 		})
 
 		switch {
@@ -54,6 +60,11 @@ func (r *StorageItemRepository) Create(ctx context.Context, item domain.StorageI
 
 // Update stores every mutable field of item and its modules by ID.
 func (r *StorageItemRepository) Update(ctx context.Context, item domain.StorageItem) error {
+	attrs, err := marshalAttributes(item.Attributes)
+	if err != nil {
+		return err
+	}
+
 	return r.db.WithinTx(ctx, func(ctx context.Context) error {
 		q := r.db.queries(ctx)
 
@@ -62,7 +73,7 @@ func (r *StorageItemRepository) Update(ctx context.Context, item domain.StorageI
 			Name: item.Name, Description: item.Description, Usable: item.Usable, OrderDate: item.OrderDate,
 			CommissionedAt: item.CommissionedAt, DecommissionedAt: item.DecommissionedAt,
 			DecommissioningReason: item.DecommissioningReason, ResponsibleID: toPgUserID(item.ResponsibleID),
-			UpdatedAt: item.UpdatedAt, DeletedAt: item.DeletedAt,
+			Attributes: attrs, UpdatedAt: item.UpdatedAt, DeletedAt: item.DeletedAt,
 		})
 
 		switch {
@@ -373,6 +384,11 @@ func withModules(ctx context.Context, q *sqlc.Queries, rows []sqlc.StorageItem) 
 			CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(), DeletedAt: utcPtr(row.DeletedAt),
 		}
 
+		item.Attributes, err = unmarshalAttributes(row.Attributes)
+		if err != nil {
+			return nil, fmt.Errorf("storage item %s: %w", row.ID, err)
+		}
+
 		if row.ResponsibleID.Valid {
 			user := domain.UserID(row.ResponsibleID.Bytes)
 			item.ResponsibleID = &user
@@ -613,4 +629,41 @@ func toPgUserID(id *domain.UserID) pgtype.UUID {
 	}
 
 	return pgtype.UUID{Bytes: *id, Valid: true}
+}
+
+// marshalAttributes encodes attrs as a JSON object for the jsonb column.
+func marshalAttributes(attrs domain.Attributes) ([]byte, error) {
+	if attrs == nil {
+		return []byte("{}"), nil
+	}
+
+	b, err := json.Marshal(attrs)
+	if err != nil {
+		return nil, fmt.Errorf("encode attributes: %w", err)
+	}
+
+	return b, nil
+}
+
+// unmarshalAttributes decodes the jsonb column. Postgres reorders object
+// keys and drops whitespace, so each value is brought back into canonical
+// form.
+func unmarshalAttributes(b []byte) (domain.Attributes, error) {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil, fmt.Errorf("decode attributes: %w", err)
+	}
+
+	attrs := make(domain.Attributes, len(raw))
+
+	for k, v := range raw {
+		canon, err := domain.CanonicalJSON(v)
+		if err != nil {
+			return nil, fmt.Errorf("decode attribute %q: %w", k, err)
+		}
+
+		attrs[k] = canon
+	}
+
+	return attrs, nil
 }

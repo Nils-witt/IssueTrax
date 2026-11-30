@@ -88,6 +88,7 @@ func (s *StorageItemService) Create(
 		DecommissionedAt:      in.DecommissionedAt,
 		DecommissioningReason: in.DecommissioningReason,
 		ResponsibleID:         in.ResponsibleID,
+		Attributes:            in.Attributes,
 		Modules:               in.Modules,
 		NewModuleID:           s.newModuleID,
 		Now:                   s.opts.now(),
@@ -153,7 +154,7 @@ func (s *StorageItemService) Update(
 			Name: in.Name, Description: in.Description, StorageID: in.StorageID, TypeID: in.TypeID, Usable: in.Usable,
 			OrderDate: in.OrderDate, CommissionedAt: in.CommissionedAt, DecommissionedAt: in.DecommissionedAt,
 			DecommissioningReason: in.DecommissioningReason, Responsible: in.Responsible, Modules: in.Modules,
-			NewModuleID: s.newModuleID,
+			Attributes: in.Attributes, NewModuleID: s.newModuleID,
 		}, s.opts.now())
 		if err != nil {
 			return err
@@ -479,6 +480,7 @@ func itemAudit(before, item domain.StorageItem, initial bool) domain.AuditChange
 	set("decommissionedAt", timeString(before.DecommissionedAt), timeString(item.DecommissionedAt))
 	text("decommissioningReason", before.DecommissioningReason, item.DecommissioningReason)
 	set("personResponsible", userString(before.ResponsibleID), userString(item.ResponsibleID))
+	list("attributes", before.Attributes.Strings(), item.Attributes.Strings())
 	list("modules", moduleStrings(before.Modules), moduleStrings(item.Modules))
 
 	return c

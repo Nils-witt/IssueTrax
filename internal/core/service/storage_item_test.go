@@ -1,6 +1,7 @@
 package service_test
 
 import (
+	"encoding/json"
 	"slices"
 	"sync"
 	"testing"
@@ -258,6 +259,7 @@ func TestStorageItemService_Update(t *testing.T) {
 		StorageID: &box.ID, TypeID: &router.ID, Usable: new(false),
 		DecommissionedAt:      &domain.StorageItemDateChange{At: &testNow},
 		DecommissioningReason: new("broken"),
+		Attributes:            &map[string]json.RawMessage{"rack": json.RawMessage(`{ "row": 2 }`)},
 		Modules: &[]domain.ModuleParams{
 			{ID: &eth.ID, Kind: domain.ModuleNetworkInterface, Primary: true, NetworkInterface: ethParams("eth0")},
 			{Kind: domain.ModuleNetworkInterface, NetworkInterface: ethParams("eth1")},
@@ -272,6 +274,7 @@ func TestStorageItemService_Update(t *testing.T) {
 	entry := f.auditLog(t)[0]
 	wantChange(t, entry, "usable", "true", "false")
 	wantChange(t, entry, "type", sw.ID.String(), router.ID.String())
+	wantChange(t, entry, "attributes", "", `rack: {"row":2}`)
 
 	if _, ok := entry.Changes["modules"]; !ok {
 		t.Fatalf("modules not audited: %v", entry.Changes)

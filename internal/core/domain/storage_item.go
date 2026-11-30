@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -42,6 +43,9 @@ type StorageItem struct {
 	// ResponsibleID is the person (never a service account) responsible
 	// for the item; nil for nobody.
 	ResponsibleID *UserID
+	// Attributes are free-form key/JSON value properties; never nil when
+	// built by NewStorageItem or Apply.
+	Attributes Attributes
 	// Modules are the item's module instances in display order
 	// (SortModules).
 	Modules   []Module
@@ -110,6 +114,7 @@ type NewStorageItemParams struct {
 	DecommissionedAt      *time.Time
 	DecommissioningReason string
 	ResponsibleID         *UserID
+	Attributes            map[string]json.RawMessage
 	Modules               []ModuleParams
 	NewModuleID           func() ModuleID
 	Now                   time.Time
@@ -134,6 +139,7 @@ func NewStorageItem(p NewStorageItemParams) (StorageItem, error) {
 		DecommissionedAt:      p.DecommissionedAt,
 		DecommissioningReason: checkOptionalText(f, "decommissioningReason", p.DecommissioningReason, maxDecommissioningReasonRunes),
 		ResponsibleID:         p.ResponsibleID,
+		Attributes:            checkAttributes(f, p.Attributes),
 		Modules:               checkModules(f, p.Modules, nil, p.NewModuleID),
 		CreatedAt:             p.Now,
 		UpdatedAt:             p.Now,
@@ -167,7 +173,8 @@ type StorageItemResponsibleChange struct {
 
 // StorageItemChanges lists the mutable fields; nil means unchanged. The
 // asset tag cannot change. StorageID moves the item; Modules replaces all
-// module instances (instances keep their ID when it is passed back).
+// module instances (instances keep their ID when it is passed back);
+// Attributes replaces all attributes.
 type StorageItemChanges struct {
 	Name                  *string
 	Description           *string
@@ -179,6 +186,7 @@ type StorageItemChanges struct {
 	DecommissionedAt      *StorageItemDateChange
 	DecommissioningReason *string
 	Responsible           *StorageItemResponsibleChange
+	Attributes            *map[string]json.RawMessage
 	Modules               *[]ModuleParams
 	NewModuleID           func() ModuleID
 }
@@ -204,6 +212,10 @@ func (i *StorageItem) Apply(c StorageItemChanges, now time.Time) error {
 	if c.DecommissioningReason != nil {
 		next.DecommissioningReason = checkOptionalText(
 			f, "decommissioningReason", *c.DecommissioningReason, maxDecommissioningReasonRunes)
+	}
+
+	if c.Attributes != nil {
+		next.Attributes = checkAttributes(f, *c.Attributes)
 	}
 
 	next.applyRefs(c)
@@ -267,6 +279,7 @@ func (i StorageItem) SameContent(o StorageItem) bool {
 		eqTime(i.CommissionedAt, o.CommissionedAt) && eqTime(i.DecommissionedAt, o.DecommissionedAt) &&
 		i.DecommissioningReason == o.DecommissioningReason &&
 		equalPtr(i.ResponsibleID, o.ResponsibleID, func(a, b UserID) bool { return a == b }) &&
+		i.Attributes.Equal(o.Attributes) &&
 		slices.EqualFunc(i.Modules, o.Modules, Module.Equal)
 }
 

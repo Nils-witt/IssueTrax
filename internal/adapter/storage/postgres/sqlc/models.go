@@ -346,6 +346,7 @@ type StorageItem struct {
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
 	DeletedAt             *time.Time
+	Attributes            []byte
 }
 
 type StorageItemModule struct {

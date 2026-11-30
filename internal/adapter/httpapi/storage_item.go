@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -26,6 +27,8 @@ type storageItemResponse struct {
 	DecommissioningReason string     `json:"decommissioningReason"`
 	// PersonResponsible is null when nobody is responsible.
 	PersonResponsible *userResponse `json:"personResponsible"`
+	// Attributes map free-form keys to any JSON value; {} when none.
+	Attributes map[string]json.RawMessage `json:"attributes"`
 	// Modules are in display order: by kind, primary first, then by name.
 	Modules   []moduleJSON `json:"modules"`
 	CreatedAt time.Time    `json:"createdAt"`
@@ -40,6 +43,11 @@ func toStorageItemResponse(v port.StorageItemView) storageItemResponse {
 		Type: toItemTypeRef(v.Type), Usable: v.Usable, OrderDate: v.OrderDate, CommissionedAt: v.CommissionedAt,
 		DecommissionedAt: v.DecommissionedAt, DecommissioningReason: v.DecommissioningReason,
 		Modules: toModulesJSON(v), CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, DeletedAt: v.DeletedAt,
+		Attributes: map[string]json.RawMessage(v.Attributes),
+	}
+
+	if resp.Attributes == nil {
+		resp.Attributes = map[string]json.RawMessage{}
 	}
 
 	if v.Responsible != nil {
@@ -50,18 +58,20 @@ func toStorageItemResponse(v port.StorageItemView) storageItemResponse {
 }
 
 type createStorageItemRequest struct {
-	AssetTag              string       `json:"assetTag"`
-	Name                  string       `json:"name"`
-	Description           string       `json:"description"`
-	StorageID             string       `json:"storageId"`
-	TypeID                string       `json:"typeId"`
-	Usable                *bool        `json:"usable"`
-	OrderDate             *time.Time   `json:"orderDate"`
-	CommissionedAt        *time.Time   `json:"commissionedAt"`
-	DecommissionedAt      *time.Time   `json:"decommissionedAt"`
-	DecommissioningReason string       `json:"decommissioningReason"`
-	PersonResponsibleID   *string      `json:"personResponsibleId"`
-	Modules               []moduleJSON `json:"modules"`
+	AssetTag              string     `json:"assetTag"`
+	Name                  string     `json:"name"`
+	Description           string     `json:"description"`
+	StorageID             string     `json:"storageId"`
+	TypeID                string     `json:"typeId"`
+	Usable                *bool      `json:"usable"`
+	OrderDate             *time.Time `json:"orderDate"`
+	CommissionedAt        *time.Time `json:"commissionedAt"`
+	DecommissionedAt      *time.Time `json:"decommissionedAt"`
+	DecommissioningReason string     `json:"decommissioningReason"`
+	PersonResponsibleID   *string    `json:"personResponsibleId"`
+	// Attributes map free-form keys to any JSON value.
+	Attributes map[string]json.RawMessage `json:"attributes"`
+	Modules    []moduleJSON               `json:"modules"`
 }
 
 type updateStorageItemRequest struct {
@@ -79,6 +89,8 @@ type updateStorageItemRequest struct {
 	DecommissionedAt      optional[time.Time] `json:"decommissionedAt"`
 	DecommissioningReason *string             `json:"decommissioningReason"`
 	PersonResponsibleID   optional[string]    `json:"personResponsibleId"`
+	// Attributes replaces all attributes when present.
+	Attributes *map[string]json.RawMessage `json:"attributes"`
 	// Modules replaces all module instances when present; instances sent
 	// with their id are kept.
 	Modules *[]moduleJSON `json:"modules"`
@@ -199,7 +211,7 @@ func (req createStorageItemRequest) input() (port.CreateStorageItemInput, error)
 	in := port.CreateStorageItemInput{
 		AssetTag: req.AssetTag, Name: req.Name, Description: req.Description, Usable: req.Usable,
 		OrderDate: req.OrderDate, CommissionedAt: req.CommissionedAt, DecommissionedAt: req.DecommissionedAt,
-		DecommissioningReason: req.DecommissioningReason,
+		DecommissioningReason: req.DecommissioningReason, Attributes: req.Attributes,
 	}
 
 	storage, err := parseStorageID(req.StorageID, "storageId")
@@ -279,7 +291,7 @@ func (req updateStorageItemRequest) input() (port.UpdateStorageItemInput, error)
 	in := port.UpdateStorageItemInput{
 		Name: req.Name, Description: req.Description, Usable: req.Usable, DecommissioningReason: req.DecommissioningReason,
 		OrderDate: dateChange(req.OrderDate), CommissionedAt: dateChange(req.CommissionedAt),
-		DecommissionedAt: dateChange(req.DecommissionedAt),
+		DecommissionedAt: dateChange(req.DecommissionedAt), Attributes: req.Attributes,
 	}
 
 	var err error

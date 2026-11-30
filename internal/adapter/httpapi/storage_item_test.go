@@ -277,6 +277,8 @@ func TestStorageItems_Errors(t *testing.T) {
 		{"missing usable", http.MethodPost, "/api/storage-items", `{"assetTag":"B","name":"x",` + valid + `}`, http.StatusUnprocessableEntity, "validation_failed"},
 		{"bad type id", http.MethodPost, "/api/storage-items", `{"assetTag":"B","name":"x","usable":true,"storageId":"` + shelf.ID + `","typeId":"nope"}`, http.StatusUnprocessableEntity, "validation_failed"},
 		{"bad module id", http.MethodPost, "/api/storage-items", `{"assetTag":"B","name":"x","usable":true,` + valid + `,"modules":[{"id":"nope","kind":"hardware","hardware":{}}]}`, http.StatusUnprocessableEntity, "validation_failed"},
+		{"attributes not an object", http.MethodPost, "/api/storage-items", `{"assetTag":"B","name":"x","usable":true,` + valid + `,"attributes":[1]}`, http.StatusBadRequest, "invalid_json"},
+		{"bad attribute key", http.MethodPost, "/api/storage-items", `{"assetTag":"B","name":"x","usable":true,` + valid + `,"attributes":{" k":1}}`, http.StatusUnprocessableEntity, "validation_failed"},
 		{"unknown item", http.MethodGet, "/api/storage-items/0190d2a4-7f3e-7c4b-9e3a-2b1c0d9e8f7a", "", http.StatusNotFound, "storage_item_not_found"},
 		{"unknown storage", http.MethodGet, "/api/storages/0190d2a4-7f3e-7c4b-9e3a-2b1c0d9e8f7a/storage-items", "", http.StatusNotFound, "storage_not_found"},
 	}
@@ -310,5 +312,66 @@ func TestStorageItems_WWANSimCardItem(t *testing.T) {
 		`,"modules":[{"kind":"wwan","wwan":{"imei":"","apn":"","technology":"","simCardItemId":"`+router.ID+`"}}]}`)
 	if r.status != http.StatusUnprocessableEntity {
 		t.Fatalf("item without sim card = %d %s", r.status, r.body)
+	}
+}
+
+func TestStorageItems_Attributes(t *testing.T) {
+	t.Parallel()
+
+	env, c, shelf, typ := itemEnv(t)
+
+	var body struct {
+		ID         string                     `json:"id"`
+		Attributes map[string]json.RawMessage `json:"attributes"`
+	}
+
+	r := env.do(t, c, http.MethodPost, "/api/storage-items", `{"assetTag":"A-1","name":"Router","storageId":"`+shelf.ID+
+		`","typeId":"`+typ.ID+`","usable":true}`)
+	wantStatus(t, r, http.StatusCreated)
+
+	body.Attributes = nil
+	r.json(t, &body)
+
+	if body.Attributes == nil || len(body.Attributes) != 0 {
+		t.Fatalf("attributes of new item = %s", r.body)
+	}
+
+	r = env.do(t, c, http.MethodPatch, "/api/storage-items/"+body.ID,
+		`{"attributes":{"rack":{ "row": 2, "col": "B" },"spare":true,"ports":[1, 2]}}`)
+	wantStatus(t, r, http.StatusOK)
+
+	body.Attributes = nil
+	r.json(t, &body)
+
+	want := map[string]string{"rack": `{"col":"B","row":2}`, "spare": `true`, "ports": `[1,2]`}
+	if len(body.Attributes) != len(want) {
+		t.Fatalf("attributes = %s", r.body)
+	}
+
+	for k, v := range want {
+		if string(body.Attributes[k]) != v {
+			t.Fatalf("attributes[%s] = %s, want %s", k, body.Attributes[k], v)
+		}
+	}
+
+	// Leaving attributes out keeps them.
+	r = env.do(t, c, http.MethodPatch, "/api/storage-items/"+body.ID, `{"name":"Edge"}`)
+	wantStatus(t, r, http.StatusOK)
+
+	body.Attributes = nil
+	r.json(t, &body)
+
+	if len(body.Attributes) != 3 {
+		t.Fatalf("attributes after unrelated patch = %s", r.body)
+	}
+
+	r = env.do(t, c, http.MethodPatch, "/api/storage-items/"+body.ID, `{"attributes":{}}`)
+	wantStatus(t, r, http.StatusOK)
+
+	body.Attributes = nil
+	r.json(t, &body)
+
+	if len(body.Attributes) != 0 {
+		t.Fatalf("cleared attributes = %s", r.body)
 	}
 }

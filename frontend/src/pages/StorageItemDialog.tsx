@@ -28,9 +28,11 @@ import {
   type User,
 } from '../api/types';
 import { ErrorMessage } from '../components/ErrorMessage';
+import { AttributesEditor } from '../components/AttributesEditor';
 import { ItemTypePicker } from '../components/ItemTypePicker';
 import { ModuleCard, ModulesTooFew } from '../components/ModuleEditors';
 import { dateInput, moduleForm, moduleInput, type ModuleForm } from '../lib/moduleForm';
+import { rowsToAttributes, type AttributeRow } from '../lib/attributes';
 import { fieldErrorText } from '../lib/errors';
 
 /** Module forms for defaults, each kind count times (single kinds once). */
@@ -64,6 +66,7 @@ export function StorageItemDialog({
   const [decommissionedAt, setDecommissionedAt] = useState('');
   const [reason, setReason] = useState('');
   const [responsible, setResponsible] = useState<User | null>(null);
+  const [attributeRows, setAttributeRows] = useState<AttributeRow[]>([]);
   const [modules, setModules] = useState<ModuleForm[]>([]);
   // The type whose defaults were applied, so they are applied once per pick.
   const [appliedType, setAppliedType] = useState<string | null>(null);
@@ -83,6 +86,7 @@ export function StorageItemDialog({
   }
 
   const err = create.error;
+  const attributes = rowsToAttributes(attributeRows);
   const fieldError = (field: string) => fieldErrorText(t, err, field);
   const storageError = fieldError('storageId');
   const anyFieldError = err instanceof ApiError && Object.keys(err.fields).length > 0;
@@ -107,7 +111,7 @@ export function StorageItemDialog({
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (!type) return;
+    if (!type || !attributes) return;
 
     const common = {
       name,
@@ -119,6 +123,7 @@ export function StorageItemDialog({
       decommissionedAt: dateInput(decommissionedAt),
       decommissioningReason: reason,
       personResponsibleId: responsible?.id ?? null,
+      attributes,
       modules: ordered.map(moduleInput),
     };
 
@@ -234,6 +239,11 @@ export function StorageItemDialog({
             <Grid size={12}>{text(t('storageItems.decommissioningReason'), reason, setReason, 'decommissioningReason', 1000)}</Grid>
           </Grid>
 
+          <Typography variant="subtitle1" component="h3">
+            {t('attributes.title')}
+          </Typography>
+          <AttributesEditor rows={attributeRows} onChange={setAttributeRows} error={err} />
+
           <Stack spacing={2}>
             <Stack direction="row" sx={{ alignItems: 'center' }}>
               <Typography variant="subtitle1" component="h3" sx={{ flexGrow: 1 }}>
@@ -271,7 +281,7 @@ export function StorageItemDialog({
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('app.cancel')}</Button>
-        <Button type="submit" variant="contained" disabled={!type} loading={create.isPending}>
+        <Button type="submit" variant="contained" disabled={!type || !attributes} loading={create.isPending}>
           {t('app.create')}
         </Button>
       </DialogActions>

@@ -419,6 +419,19 @@ export const en = {
     pickManufacturerFirst: 'Pick a manufacturer first',
   },
 
+  attributes: {
+    title: 'Attributes',
+    none: 'No attributes.',
+    key: 'Key',
+    value: 'Value (JSON)',
+    valueHint: 'Any JSON: "text", 42, true, [1, 2] or {"a": 1}.',
+    add: 'Add attribute',
+    removeNamed: 'Remove attribute {{name}}',
+    invalidJson: 'Not valid JSON. Put text in quotes, e.g. "text".',
+    duplicateKey: 'This key is used twice.',
+    keyRequired: 'A value needs a key.',
+    keySpaces: 'No leading or trailing spaces.',
+  },
   modules: {
     title: 'Modules',
     add: 'Add module',

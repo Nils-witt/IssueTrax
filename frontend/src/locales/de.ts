@@ -418,6 +418,19 @@ export const de: Messages = {
     pickManufacturerFirst: 'Zuerst einen Hersteller wählen',
   },
 
+  attributes: {
+    title: 'Attribute',
+    none: 'Keine Attribute.',
+    key: 'Schlüssel',
+    value: 'Wert (JSON)',
+    valueHint: 'Beliebiges JSON: "Text", 42, true, [1, 2] oder {"a": 1}.',
+    add: 'Attribut hinzufügen',
+    removeNamed: 'Attribut {{name}} entfernen',
+    invalidJson: 'Kein gültiges JSON. Text in Anführungszeichen setzen, z. B. "Text".',
+    duplicateKey: 'Dieser Schlüssel kommt doppelt vor.',
+    keyRequired: 'Ein Wert braucht einen Schlüssel.',
+    keySpaces: 'Keine Leerzeichen am Anfang oder Ende.',
+  },
   modules: {
     title: 'Module',
     add: 'Modul hinzufügen',
