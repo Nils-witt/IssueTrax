@@ -258,15 +258,15 @@ func readMany[R, T any](
 func (r *StorageItemRepository) ListInStorage(
 	ctx context.Context, storage domain.StorageID, filter port.StorageItemFilter, page domain.PageRequest,
 ) (domain.Page[domain.StorageItem], error) {
-	return r.list(ctx, &storage, filter, page)
+	return r.list(ctx, &storage, domain.AllStorageAccess(), filter, page)
 }
 
-// Search returns one page of the items across all storages matching
-// filter, ordered by lower(name), then ID.
+// Search returns one page of the items across all storages within access
+// matching filter, ordered by lower(name), then ID.
 func (r *StorageItemRepository) Search(
-	ctx context.Context, filter port.StorageItemFilter, page domain.PageRequest,
+	ctx context.Context, access domain.StorageAccess, filter port.StorageItemFilter, page domain.PageRequest,
 ) (domain.Page[domain.StorageItem], error) {
-	return r.list(ctx, nil, filter, page)
+	return r.list(ctx, nil, access, filter, page)
 }
 
 // AssetTagTaken reports whether any item has tag, ignoring case.
@@ -280,7 +280,7 @@ func (r *StorageItemRepository) AssetTagTaken(ctx context.Context, tag string) (
 }
 
 func (r *StorageItemRepository) list(
-	ctx context.Context, storage *domain.StorageID, filter port.StorageItemFilter, page domain.PageRequest,
+	ctx context.Context, storage *domain.StorageID, access domain.StorageAccess, filter port.StorageItemFilter, page domain.PageRequest,
 ) (domain.Page[domain.StorageItem], error) {
 	cursor, err := decodeNameCursor(page)
 	if err != nil {
@@ -288,6 +288,7 @@ func (r *StorageItemRepository) list(
 	}
 
 	params := listParams(storage, filter)
+	params.AllStorages, params.StorageIds = storageAccessParams(access)
 	params.HasCursor, params.CursorName, params.CursorID, params.RowLimit = cursor.has, cursor.name, cursor.id, pageLimit(page.Limit)
 
 	var result domain.Page[domain.StorageItem]
@@ -304,6 +305,7 @@ func (r *StorageItemRepository) list(
 			StorageID: params.StorageID, TypeID: params.TypeID, Deleted: params.Deleted, Usable: params.Usable,
 			ResponsibleID: params.ResponsibleID, Decommissioned: params.Decommissioned, Pattern: params.Pattern,
 			Mac: params.Mac, Recursive: params.Recursive, IncludeSubtypes: params.IncludeSubtypes,
+			AllStorages: params.AllStorages, StorageIds: params.StorageIds,
 		})
 		if err != nil {
 			return fmt.Errorf("count storage items: %w", err)

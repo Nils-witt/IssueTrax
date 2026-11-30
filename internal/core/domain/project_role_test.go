@@ -58,7 +58,7 @@ func TestPersonGrant(t *testing.T) {
 
 	g := domain.PersonGrant(map[domain.ProjectKey]domain.ProjectRole{
 		"TRAX": domain.ProjectRoleViewer, "OPS": domain.ProjectRoleMaintainer, "GONE": domain.ProjectRoleNone,
-	})
+	}, nil)
 
 	if want := []domain.ProjectKey{"OPS", "TRAX"}; !slices.Equal(g.Projects, want) || g.AllProjects {
 		t.Fatalf("Projects = %v (all %v), want %v", g.Projects, g.AllProjects, want)

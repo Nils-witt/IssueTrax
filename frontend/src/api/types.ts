@@ -56,6 +56,7 @@ export const auditActions = [
   'attachment.delete',
   'storage.create',
   'storage.update',
+  'storage.member',
   'storage_item.create',
   'storage_item.update',
   'storage_item.delete',
@@ -116,8 +117,8 @@ export const scopes = [
 export type Scope = (typeof scopes)[number];
 
 /**
- * What a service account or API key may do. On a key, allScopes and
- * allProjects mean "whatever the account may do".
+ * What a service account or API key may do. On a key, allScopes,
+ * allProjects and allStorages mean "whatever the account may do".
  */
 export interface Grant {
   allScopes: boolean;
@@ -126,6 +127,9 @@ export interface Grant {
   allProjects: boolean;
   /** Project keys the project scopes reach; empty when allProjects. */
   projects: string[];
+  allStorages: boolean;
+  /** IDs of the storages whose subtrees the storage scopes reach; empty when allStorages. */
+  storages: string[];
 }
 
 /** A service account: the user "bot-<name>". */
@@ -185,7 +189,7 @@ export interface Project {
   updatedAt: string;
 }
 
-/** A person with a role in a project beyond its default role. */
+/** A person with a role in a project (or storage) beyond its default role. */
 export interface ProjectMember {
   user: User;
   role: ProjectRole;
@@ -266,6 +270,10 @@ export interface Storage {
   childCount: number;
   /** Number of items (not deleted) kept directly in it. */
   itemCount: number;
+  /** Every signed-in person's role in it and below it; 'none' on a child storage means it only inherits. */
+  defaultRole: ProjectRole;
+  /** What the signed-in user may do in it, including roles inherited from above. */
+  role: ProjectRole;
   createdAt: string;
   updatedAt: string;
 }
@@ -273,10 +281,13 @@ export interface Storage {
 export interface CreateStorageInput {
   name: string;
   parentId?: string | null;
+  /** Defaults to 'editor' for a root storage and 'none' (inherit) for a child. */
+  defaultRole?: ProjectRole;
 }
 
 export interface UpdateStorageInput {
   name?: string;
+  defaultRole?: ProjectRole;
   /** Moves the storage; null makes it a root. */
   parentId?: string | null;
 }
@@ -558,6 +569,8 @@ export interface StorageItem {
   commissionedAt: string | null;
   decommissionedAt: string | null;
   decommissioningReason: string;
+  /** What the signed-in user may do in the item's storage. */
+  role: ProjectRole;
   personResponsible: User | null;
   /** Free-form properties: each key maps to any JSON value. */
   attributes: Attributes;

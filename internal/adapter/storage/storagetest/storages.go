@@ -12,10 +12,11 @@ import (
 func storage(t *testing.T, r service.Repositories, parent *domain.Storage, name string) domain.Storage {
 	t.Helper()
 
-	st := domain.Storage{ID: domain.StorageID(newID()), Name: name, CreatedAt: now, UpdatedAt: now}
+	st := domain.Storage{ID: domain.StorageID(newID()), Name: name, DefaultRole: domain.DefaultProjectRole, CreatedAt: now, UpdatedAt: now}
 	if parent != nil {
 		id := parent.ID
 		st.ParentID = &id
+		st.DefaultRole = domain.ProjectRoleNone
 	}
 
 	must(t, r.Storages.Create(t.Context(), st))
@@ -24,7 +25,7 @@ func storage(t *testing.T, r service.Repositories, parent *domain.Storage, name 
 }
 
 func equalStorages(a, b domain.Storage) bool {
-	return a.ID == b.ID && a.ParentString() == b.ParentString() && a.Name == b.Name &&
+	return a.ID == b.ID && a.ParentString() == b.ParentString() && a.Name == b.Name && a.DefaultRole == b.DefaultRole &&
 		a.CreatedAt.Equal(b.CreatedAt) && a.UpdatedAt.Equal(b.UpdatedAt)
 }
 
@@ -62,7 +63,7 @@ func testStoragesUniqueSiblingNames(t *testing.T, newRepos NewRepositories) {
 
 	clash := func(parent *domain.StorageID, name string) error {
 		return r.Storages.Create(t.Context(), domain.Storage{
-			ID: domain.StorageID(newID()), ParentID: parent, Name: name, CreatedAt: now, UpdatedAt: now,
+			ID: domain.StorageID(newID()), ParentID: parent, Name: name, DefaultRole: domain.ProjectRoleNone, CreatedAt: now, UpdatedAt: now,
 		})
 	}
 
@@ -146,14 +147,14 @@ func testStoragesListChildren(t *testing.T, newRepos NewRepositories) {
 		t.Fatalf("children = %v (total %d), want %v (total 2)", names, total, want)
 	}
 
-	empty, err := r.Storages.ListChildren(t.Context(), &roots[4].ID, firstPage(t, 0))
+	empty, err := r.Storages.ListChildren(t.Context(), &roots[4].ID, domain.AllStorageAccess(), firstPage(t, 0))
 	must(t, err)
 
 	if empty.Items == nil || len(empty.Items) != 0 || empty.Total != 0 || empty.NextCursor != "" {
 		t.Fatalf("empty ListChildren() = %#v", empty)
 	}
 
-	_, err = r.Storages.ListChildren(t.Context(), nil, domain.PageRequest{Limit: 1, Cursor: "garbage!"})
+	_, err = r.Storages.ListChildren(t.Context(), nil, domain.AllStorageAccess(), domain.PageRequest{Limit: 1, Cursor: "garbage!"})
 	wantErr(t, err, domain.ErrInvalid)
 }
 
@@ -165,7 +166,7 @@ func listAllChildren(t *testing.T, r service.Repositories, parent *domain.Storag
 	page := firstPage(t, limit)
 
 	for {
-		got, err := r.Storages.ListChildren(t.Context(), parent, page)
+		got, err := r.Storages.ListChildren(t.Context(), parent, domain.AllStorageAccess(), page)
 		must(t, err)
 
 		total = got.Total

@@ -12,7 +12,7 @@ import (
 )
 
 const getServiceAccountGrants = `-- name: GetServiceAccountGrants :many
-SELECT user_id, all_scopes, scopes, all_projects, projects FROM service_account_grants WHERE user_id = ANY($1::uuid[])
+SELECT user_id, all_scopes, scopes, all_projects, projects, all_storages, storages FROM service_account_grants WHERE user_id = ANY($1::uuid[])
 `
 
 func (q *Queries) GetServiceAccountGrants(ctx context.Context, userIds []uuid.UUID) ([]ServiceAccountGrant, error) {
@@ -30,6 +30,8 @@ func (q *Queries) GetServiceAccountGrants(ctx context.Context, userIds []uuid.UU
 			&i.Scopes,
 			&i.AllProjects,
 			&i.Projects,
+			&i.AllStorages,
+			&i.Storages,
 		); err != nil {
 			return nil, err
 		}
@@ -42,11 +44,12 @@ func (q *Queries) GetServiceAccountGrants(ctx context.Context, userIds []uuid.UU
 }
 
 const putServiceAccountGrant = `-- name: PutServiceAccountGrant :exec
-INSERT INTO service_account_grants (user_id, all_scopes, scopes, all_projects, projects)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO service_account_grants (user_id, all_scopes, scopes, all_projects, projects, all_storages, storages)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (user_id) DO UPDATE
 SET all_scopes = excluded.all_scopes, scopes = excluded.scopes,
-    all_projects = excluded.all_projects, projects = excluded.projects
+    all_projects = excluded.all_projects, projects = excluded.projects,
+    all_storages = excluded.all_storages, storages = excluded.storages
 `
 
 type PutServiceAccountGrantParams struct {
@@ -55,6 +58,8 @@ type PutServiceAccountGrantParams struct {
 	Scopes      []string
 	AllProjects bool
 	Projects    []string
+	AllStorages bool
+	Storages    []uuid.UUID
 }
 
 func (q *Queries) PutServiceAccountGrant(ctx context.Context, arg PutServiceAccountGrantParams) error {
@@ -64,6 +69,8 @@ func (q *Queries) PutServiceAccountGrant(ctx context.Context, arg PutServiceAcco
 		arg.Scopes,
 		arg.AllProjects,
 		arg.Projects,
+		arg.AllStorages,
+		arg.Storages,
 	)
 	return err
 }

@@ -114,6 +114,7 @@ func testGrantsGetAndPut(t *testing.T, newRepos NewRepositories) {
 	narrow := domain.Grant{
 		Scopes:   []domain.Scope{domain.ScopeIssuesRead, domain.ScopeIssuesWrite},
 		Projects: []domain.ProjectKey{"OPS", "TRAX"},
+		Storages: []domain.StorageID{domain.StorageID(newID())},
 	}
 	must(t, r.Grants.Put(ctx, ci.ID, narrow))
 	must(t, r.Grants.Put(ctx, ops.ID, narrow))

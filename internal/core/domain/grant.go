@@ -1,9 +1,12 @@
 package domain
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // Scope names one kind of access a service account may be granted.
@@ -13,7 +16,8 @@ type Scope string
 // comments:write and attachments:write imply issues:read.
 //
 // The project-bound scopes (projects, issues, comments, attachments) only
-// reach the projects a grant allows; the others are global.
+// reach the projects a grant allows, the storage scopes only the storages it
+// allows; the others are global.
 const (
 	ScopeProjectsRead     Scope = "projects:read"
 	ScopeProjectsWrite    Scope = "projects:write"
@@ -48,7 +52,8 @@ var impliedScopes = map[Scope]Scope{
 }
 
 // Grant is what a service account, or one of its API keys, may do: a set
-// of scopes and the projects the project-bound scopes reach.
+// of scopes, the projects the project-bound scopes reach and the storages
+// (with their subtrees) the storage scopes reach.
 //
 // The zero value grants nothing. People signed in through the identity
 // provider are not limited by grants (see FullGrant).
@@ -68,41 +73,78 @@ type Grant struct {
 	// per project: what a person may do in each project they reach. It is
 	// set only by PersonGrant; service account grants never have it.
 	ProjectRoles map[ProjectKey]ProjectRole
+	// AllStorages lets the storage scopes reach every storage, including
+	// ones created later.
+	AllStorages bool
+	// Storages are the storages whose subtrees the storage scopes reach
+	// when AllStorages is false: sorted and unique.
+	Storages []StorageID
+	// StorageRoles, when not nil, replaces Storages for people: the roles
+	// given to the person directly per storage (by default role or
+	// membership), inherited down the tree (see StorageRoleAlong). It is
+	// set only by PersonGrant.
+	StorageRoles map[StorageID]ProjectRole
 }
 
 // FullGrant returns a grant that allows everything.
-func FullGrant() Grant { return Grant{AllScopes: true, AllProjects: true} }
+func FullGrant() Grant { return Grant{AllScopes: true, AllProjects: true, AllStorages: true} }
 
 // PersonGrant returns what a person with the given effective project roles
-// may do: every global scope, and in each project what their role there
-// allows. Projects with ProjectRoleNone (or missing) are not reachable.
-// Administrators get FullGrant instead.
-func PersonGrant(roles map[ProjectKey]ProjectRole) Grant {
-	g := Grant{AllScopes: true, Projects: []ProjectKey{}, ProjectRoles: make(map[ProjectKey]ProjectRole, len(roles))}
+// and direct storage roles may do: every global scope, in each project what
+// their role there allows and in each storage what the highest role on it
+// or its ancestors allows. Projects and storages with ProjectRoleNone (or
+// missing) are not reachable. Administrators get FullGrant instead.
+func PersonGrant(projectRoles map[ProjectKey]ProjectRole, storageRoles map[StorageID]ProjectRole) Grant {
+	g := Grant{
+		AllScopes:    true,
+		Projects:     []ProjectKey{},
+		ProjectRoles: make(map[ProjectKey]ProjectRole, len(projectRoles)),
+		Storages:     []StorageID{},
+		StorageRoles: make(map[StorageID]ProjectRole, len(storageRoles)),
+	}
 
-	for key, role := range roles {
+	for key, role := range projectRoles {
 		if role.ValidMemberRole() {
 			g.Projects = append(g.Projects, key)
 			g.ProjectRoles[key] = role
 		}
 	}
 
+	for id, role := range storageRoles {
+		if role.ValidMemberRole() {
+			g.Storages = append(g.Storages, id)
+			g.StorageRoles[id] = role
+		}
+	}
+
 	slices.Sort(g.Projects)
+	g.Storages = sortedStorageIDs(g.Storages)
 
 	return g
 }
 
-// NewGrant validates and normalizes a grant. scopes is ignored when
-// allScopes is set and projects when allProjects is set. Invalid entries are
-// reported as "scopes.<i>" and "projects.<i>" (FieldInvalid).
-func NewGrant(allScopes bool, scopes []string, allProjects bool, projects []string) (Grant, error) {
+// GrantParams are the raw inputs of NewGrant. Scopes is ignored when
+// AllScopes is set, Projects when AllProjects is set and Storages (storage
+// IDs) when AllStorages is set.
+type GrantParams struct {
+	AllScopes   bool
+	Scopes      []string
+	AllProjects bool
+	Projects    []string
+	AllStorages bool
+	Storages    []string
+}
+
+// NewGrant validates and normalizes a grant. Invalid entries are reported
+// as "scopes.<i>", "projects.<i>" and "storages.<i>" (FieldInvalid).
+func NewGrant(p GrantParams) (Grant, error) {
 	f := fieldErrors{}
-	g := Grant{AllScopes: allScopes, AllProjects: allProjects}
+	g := Grant{AllScopes: p.AllScopes, AllProjects: p.AllProjects, AllStorages: p.AllStorages}
 
-	if !allScopes {
-		set := make([]Scope, 0, len(scopes))
+	if !p.AllScopes {
+		set := make([]Scope, 0, len(p.Scopes))
 
-		for i, s := range scopes {
+		for i, s := range p.Scopes {
 			sc := Scope(strings.ToLower(strings.TrimSpace(s)))
 			if !sc.Valid() {
 				f.add("scopes."+strconv.Itoa(i), FieldInvalid)
@@ -118,10 +160,10 @@ func NewGrant(allScopes bool, scopes []string, allProjects bool, projects []stri
 		g.Scopes = sortedUnique(set)
 	}
 
-	if !allProjects {
-		keys := make([]ProjectKey, 0, len(projects))
+	if !p.AllProjects {
+		keys := make([]ProjectKey, 0, len(p.Projects))
 
-		for i, p := range projects {
+		for i, p := range p.Projects {
 			k := NormalizeProjectKey(p)
 			if !k.Valid() {
 				f.add("projects."+strconv.Itoa(i), FieldInvalid)
@@ -132,6 +174,22 @@ func NewGrant(allScopes bool, scopes []string, allProjects bool, projects []stri
 		}
 
 		g.Projects = sortedUnique(keys)
+	}
+
+	if !p.AllStorages {
+		ids := make([]StorageID, 0, len(p.Storages))
+
+		for i, raw := range p.Storages {
+			id, err := uuid.Parse(strings.TrimSpace(raw))
+			if err != nil {
+				f.add("storages."+strconv.Itoa(i), FieldInvalid)
+				continue
+			}
+
+			ids = append(ids, StorageID(id))
+		}
+
+		g.Storages = sortedStorageIDs(ids)
 	}
 
 	if err := f.err(); err != nil {
@@ -187,6 +245,48 @@ func (g Grant) RoleIn(project ProjectKey) ProjectRole {
 	}
 }
 
+// AllowsStorage reports whether the storage scopes of g reach the last
+// storage of path (its ancestors from the root down, then itself).
+func (g Grant) AllowsStorage(path []StorageID) bool {
+	return g.StorageAccess().Reaches(path)
+}
+
+// StorageRoleIn returns what g may do in the last storage of path (its
+// ancestors from the root down, then itself), expressed as a role. For
+// people it is the highest of their storage roles along path; for other
+// grants it is derived from the scopes where the storage is reachable:
+// storage:write is maintainer, storage:read viewer.
+func (g Grant) StorageRoleIn(path []StorageID) ProjectRole {
+	switch {
+	case g.StorageRoles != nil:
+		return StorageRoleAlong(g.StorageRoles, path)
+	case !g.AllowsStorage(path):
+		return ProjectRoleNone
+	case g.Allows(ScopeStorageWrite):
+		return ProjectRoleMaintainer
+	case g.Allows(ScopeStorageRead):
+		return ProjectRoleViewer
+	default:
+		return ProjectRoleNone
+	}
+}
+
+// StorageAccess returns the storages g reaches.
+func (g Grant) StorageAccess() StorageAccess {
+	if g.AllStorages {
+		return AllStorageAccess()
+	}
+
+	return StorageAccess{roots: slices.Clone(g.Storages)}
+}
+
+// MayCreateRootStorages reports whether g may create storages without a
+// parent (given storage:write): people may, as may keys that reach every
+// storage; keys limited to some storages may not add more.
+func (g Grant) MayCreateRootStorages() bool {
+	return g.Allows(ScopeStorageWrite) && (g.AllStorages || g.StorageRoles != nil)
+}
+
 // MayCreateProjects reports whether g may create projects (given
 // projects:write): people may, as may keys that reach every project; keys
 // limited to some projects may not add more.
@@ -206,44 +306,21 @@ func (g Grant) ProjectAccess() ProjectAccess {
 // Intersect returns what both g and o allow: an API key may do no more
 // than its service account.
 func (g Grant) Intersect(o Grant) Grant {
-	r := Grant{AllScopes: g.AllScopes && o.AllScopes, AllProjects: g.AllProjects && o.AllProjects}
-
-	switch {
-	case r.AllScopes:
-	case g.AllScopes:
-		r.Scopes = slices.Clone(o.Scopes)
-	case o.AllScopes:
-		r.Scopes = slices.Clone(g.Scopes)
-	default:
-		r.Scopes = intersectSorted(g.Scopes, o.Scopes)
+	return Grant{
+		AllScopes:   g.AllScopes && o.AllScopes,
+		Scopes:      intersectLimits(g.AllScopes, g.Scopes, o.AllScopes, o.Scopes, cmp.Compare[Scope]),
+		AllProjects: g.AllProjects && o.AllProjects,
+		Projects:    intersectLimits(g.AllProjects, g.Projects, o.AllProjects, o.Projects, cmp.Compare[ProjectKey]),
+		AllStorages: g.AllStorages && o.AllStorages,
+		Storages:    intersectLimits(g.AllStorages, g.Storages, o.AllStorages, o.Storages, compareStorageIDs),
 	}
-
-	switch {
-	case r.AllProjects:
-	case g.AllProjects:
-		r.Projects = slices.Clone(o.Projects)
-	case o.AllProjects:
-		r.Projects = slices.Clone(g.Projects)
-	default:
-		r.Projects = intersectSorted(g.Projects, o.Projects)
-	}
-
-	if r.Scopes == nil && !r.AllScopes {
-		r.Scopes = []Scope{}
-	}
-
-	if r.Projects == nil && !r.AllProjects {
-		r.Projects = []ProjectKey{}
-	}
-
-	return r
 }
 
 // CheckWithin returns a validation error unless the scopes and projects g
 // lists explicitly lie within limit: an API key may not be granted more than
-// its service account. AllScopes and AllProjects always pass, since on a key
-// they mean "whatever the account is granted". The error marks "scopes"
-// and/or "projects" with FieldOutOfRange.
+// its service account. AllScopes, AllProjects and AllStorages always pass,
+// since on a key they mean "whatever the account is granted". The error
+// marks "scopes", "projects" and/or "storages" with FieldOutOfRange.
 func (g Grant) CheckWithin(limit Grant) error {
 	f := fieldErrors{}
 
@@ -255,6 +332,11 @@ func (g Grant) CheckWithin(limit Grant) error {
 		f.add("projects", FieldOutOfRange)
 	}
 
+	if !g.AllStorages && !limit.AllStorages &&
+		slices.ContainsFunc(g.Storages, func(id StorageID) bool { return !slices.Contains(limit.Storages, id) }) {
+		f.add("storages", FieldOutOfRange)
+	}
+
 	return f.err()
 }
 
@@ -262,10 +344,13 @@ func (g Grant) CheckWithin(limit Grant) error {
 func (g Grant) Equal(o Grant) bool {
 	return g.AllScopes == o.AllScopes && g.AllProjects == o.AllProjects &&
 		(g.AllScopes || slices.Equal(g.Scopes, o.Scopes)) &&
-		(g.AllProjects || slices.Equal(g.Projects, o.Projects))
+		(g.AllProjects || slices.Equal(g.Projects, o.Projects)) &&
+		g.AllStorages == o.AllStorages && (g.AllStorages || slices.Equal(g.Storages, o.Storages))
 }
 
-// String describes g for the audit log, e.g. "issues:read issues:write @ TRAX OPS".
+// String describes g for the audit log, e.g. "issues:read issues:write @ TRAX
+// OPS". Storages are added as " storages: <ids>" unless g reaches every
+// storage.
 func (g Grant) String() string {
 	scopes := "*"
 
@@ -295,7 +380,23 @@ func (g Grant) String() string {
 		}
 	}
 
-	return scopes + " @ " + projects
+	desc := scopes + " @ " + projects
+
+	if !g.AllStorages {
+		parts := make([]string, 0, len(g.Storages))
+		for _, id := range g.Storages {
+			parts = append(parts, id.String())
+		}
+
+		storages := strings.Join(parts, " ")
+		if storages == "" {
+			storages = "-"
+		}
+
+		desc += " storages: " + storages
+	}
+
+	return desc
 }
 
 // ProjectAccess is the set of projects a caller may see. The zero value
@@ -330,13 +431,23 @@ func sortedUnique[T ~string](s []T) []T {
 	return slices.Compact(s)
 }
 
-// intersectSorted returns the elements of the sorted lists a and b that are
-// in both.
-func intersectSorted[T ~string](a, b []T) []T {
+// intersectLimits returns the entries both a and b allow, where an "all"
+// flag allows everything and otherwise the sorted list does: nil when both
+// allow everything, else a list (empty rather than nil).
+func intersectLimits[T any](allA bool, a []T, allB bool, b []T, compare func(T, T) int) []T {
+	switch {
+	case allA && allB:
+		return nil
+	case allA:
+		return append([]T{}, b...)
+	case allB:
+		return append([]T{}, a...)
+	}
+
 	r := []T{}
 
 	for _, v := range a {
-		if _, ok := slices.BinarySearch(b, v); ok {
+		if _, ok := slices.BinarySearchFunc(b, v, compare); ok {
 			r = append(r, v)
 		}
 	}

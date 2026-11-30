@@ -39,6 +39,8 @@ type data struct {
 	// attachments are never changed in place, so snapshots share content.
 	attachments map[domain.AttachmentID]storedAttachment
 	storages    map[domain.StorageID]domain.Storage
+	// storageMembers hold values that are replaced, never changed in place.
+	storageMembers map[storageMemberKey]domain.StorageMember
 	// itemTypes and storageItems hold deep copies that are replaced,
 	// never changed in place, so snapshots share them.
 	itemTypes    map[domain.ItemTypeID]domain.ItemType
@@ -71,6 +73,7 @@ func NewStore() *Store {
 		comments:          map[domain.CommentID]domain.Comment{},
 		attachments:       map[domain.AttachmentID]storedAttachment{},
 		storages:          map[domain.StorageID]domain.Storage{},
+		storageMembers:    map[storageMemberKey]domain.StorageMember{},
 		itemTypes:         map[domain.ItemTypeID]domain.ItemType{},
 		storageItems:      map[domain.StorageItemID]domain.StorageItem{},
 		manufacturers:     map[domain.ManufacturerID]domain.Manufacturer{},
@@ -126,6 +129,7 @@ func (d data) clone() data {
 		comments:          maps.Clone(d.comments),
 		attachments:       maps.Clone(d.attachments),
 		storages:          maps.Clone(d.storages),
+		storageMembers:    maps.Clone(d.storageMembers),
 		itemTypes:         maps.Clone(d.itemTypes),
 		storageItems:      maps.Clone(d.storageItems),
 		manufacturers:     maps.Clone(d.manufacturers),

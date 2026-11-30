@@ -20,6 +20,7 @@ func TestContract(t *testing.T) {
 			Tx:                s,
 			Projects:          memory.NewProjectRepository(s),
 			ProjectMembers:    memory.NewProjectMemberRepository(s),
+			StorageMembers:    memory.NewStorageMemberRepository(s),
 			Issues:            memory.NewIssueRepository(s),
 			Tags:              memory.NewTagRepository(s),
 			Comments:          memory.NewCommentRepository(s),

@@ -28,48 +28,54 @@ const countStorageItems = `-- name: CountStorageItems :one
 WITH RECURSIVE subtree (id) AS (
     SELECT $1::uuid WHERE $1::uuid IS NOT NULL
     UNION
-    SELECT s.id FROM storages s JOIN subtree t ON s.parent_id = t.id WHERE $9::boolean
-), types (id) AS (
-    SELECT $2::uuid WHERE $2::uuid IS NOT NULL
+    SELECT s.id FROM storages s JOIN subtree t ON s.parent_id = t.id WHERE $10::boolean
+), reach (id) AS (
+    SELECT s.id FROM storages s WHERE NOT $2::boolean AND s.id = ANY ($11::uuid[])
     UNION
-    SELECT it.id FROM item_types it JOIN types p ON it.parent_id = p.id WHERE $10::boolean
+    SELECT s.id FROM storages s JOIN reach r ON s.parent_id = r.id
+), types (id) AS (
+    SELECT $3::uuid WHERE $3::uuid IS NOT NULL
+    UNION
+    SELECT it.id FROM item_types it JOIN types p ON it.parent_id = p.id WHERE $12::boolean
 )
 SELECT count(*) FROM storage_items i
 WHERE ($1::uuid IS NULL OR i.storage_id IN (SELECT id FROM subtree))
-  AND ($2::uuid IS NULL OR i.item_type_id IN (SELECT id FROM types))
-  AND (i.deleted_at IS NOT NULL) = $3::boolean
-  AND ($4::boolean IS NULL OR i.usable = $4::boolean)
-  AND ($5::uuid IS NULL OR i.responsible_id = $5::uuid)
-  AND ($6::boolean IS NULL
-       OR (i.decommissioned_at IS NOT NULL) = $6::boolean)
-  AND ($7::text = ''
-       OR i.name ILIKE $7::text OR i.description ILIKE $7::text OR i.asset_tag ILIKE $7::text
+  AND ($2::boolean OR i.storage_id IN (SELECT id FROM reach))
+  AND ($3::uuid IS NULL OR i.item_type_id IN (SELECT id FROM types))
+  AND (i.deleted_at IS NOT NULL) = $4::boolean
+  AND ($5::boolean IS NULL OR i.usable = $5::boolean)
+  AND ($6::uuid IS NULL OR i.responsible_id = $6::uuid)
+  AND ($7::boolean IS NULL
+       OR (i.decommissioned_at IS NOT NULL) = $7::boolean)
+  AND ($8::text = ''
+       OR i.name ILIKE $8::text OR i.description ILIKE $8::text OR i.asset_tag ILIKE $8::text
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_hardware h ON h.module_id = m.id
                       LEFT JOIN manufacturers mf ON mf.id = h.manufacturer_id
                       LEFT JOIN hardware_models hm ON hm.id = h.model_id
-                  WHERE m.item_id = i.id AND (mf.name ILIKE $7::text OR hm.name ILIKE $7::text
-                                              OR h.serial_number ILIKE $7::text))
+                  WHERE m.item_id = i.id AND (mf.name ILIKE $8::text OR hm.name ILIKE $8::text
+                                              OR h.serial_number ILIKE $8::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_network_hosts nh ON nh.module_id = m.id
-                  WHERE m.item_id = i.id AND nh.hostname ILIKE $7::text)
+                  WHERE m.item_id = i.id AND nh.hostname ILIKE $8::text)
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_sim_cards sc ON sc.module_id = m.id
-                  WHERE m.item_id = i.id AND (sc.provider ILIKE $7::text OR sc.phone_number ILIKE $7::text
-                                              OR sc.iccid ILIKE $7::text OR sc.imsi ILIKE $7::text))
+                  WHERE m.item_id = i.id AND (sc.provider ILIKE $8::text OR sc.phone_number ILIKE $8::text
+                                              OR sc.iccid ILIKE $8::text OR sc.imsi ILIKE $8::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_wwans w ON w.module_id = m.id
-                  WHERE m.item_id = i.id AND (w.imei ILIKE $7::text OR w.apn ILIKE $7::text))
+                  WHERE m.item_id = i.id AND (w.imei ILIKE $8::text OR w.apn ILIKE $8::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_operating_systems os ON os.module_id = m.id
-                  WHERE m.item_id = i.id AND (os.name ILIKE $7::text OR os.version ILIKE $7::text))
+                  WHERE m.item_id = i.id AND (os.name ILIKE $8::text OR os.version ILIKE $8::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_sip_clients sip ON sip.module_id = m.id
-                  WHERE m.item_id = i.id AND (sip.server ILIKE $7::text OR sip.username ILIKE $7::text
-                                              OR sip.extension ILIKE $7::text))
+                  WHERE m.item_id = i.id AND (sip.server ILIKE $8::text OR sip.username ILIKE $8::text
+                                              OR sip.extension ILIKE $8::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_bluetooth bt ON bt.module_id = m.id
-                  WHERE m.item_id = i.id AND (bt.name ILIKE $7::text OR bt.address ILIKE $7::text
-                                              OR bt.address = $8::macaddr::text))
+                  WHERE m.item_id = i.id AND (bt.name ILIKE $8::text OR bt.address ILIKE $8::text
+                                              OR bt.address = $9::macaddr::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_network_interfaces n ON n.module_id = m.id
-                  WHERE m.item_id = i.id AND (n.mac::text ILIKE $7::text OR n.mac = $8::macaddr)))
+                  WHERE m.item_id = i.id AND (n.mac::text ILIKE $8::text OR n.mac = $9::macaddr)))
 `
 
 type CountStorageItemsParams struct {
 	StorageID       pgtype.UUID
+	AllStorages     bool
 	TypeID          pgtype.UUID
 	Deleted         bool
 	Usable          pgtype.Bool
@@ -78,6 +84,7 @@ type CountStorageItemsParams struct {
 	Pattern         string
 	Mac             net.HardwareAddr
 	Recursive       bool
+	StorageIds      []uuid.UUID
 	IncludeSubtypes bool
 }
 
@@ -85,6 +92,7 @@ type CountStorageItemsParams struct {
 func (q *Queries) CountStorageItems(ctx context.Context, arg CountStorageItemsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countStorageItems,
 		arg.StorageID,
+		arg.AllStorages,
 		arg.TypeID,
 		arg.Deleted,
 		arg.Usable,
@@ -93,6 +101,7 @@ func (q *Queries) CountStorageItems(ctx context.Context, arg CountStorageItemsPa
 		arg.Pattern,
 		arg.Mac,
 		arg.Recursive,
+		arg.StorageIds,
 		arg.IncludeSubtypes,
 	)
 	var count int64
@@ -480,51 +489,57 @@ const listStorageItems = `-- name: ListStorageItems :many
 WITH RECURSIVE subtree (id) AS (
     SELECT $1::uuid WHERE $1::uuid IS NOT NULL
     UNION
-    SELECT s.id FROM storages s JOIN subtree t ON s.parent_id = t.id WHERE $13::boolean
-), types (id) AS (
-    SELECT $2::uuid WHERE $2::uuid IS NOT NULL
+    SELECT s.id FROM storages s JOIN subtree t ON s.parent_id = t.id WHERE $14::boolean
+), reach (id) AS (
+    SELECT s.id FROM storages s WHERE NOT $2::boolean AND s.id = ANY ($15::uuid[])
     UNION
-    SELECT it.id FROM item_types it JOIN types p ON it.parent_id = p.id WHERE $14::boolean
+    SELECT s.id FROM storages s JOIN reach r ON s.parent_id = r.id
+), types (id) AS (
+    SELECT $3::uuid WHERE $3::uuid IS NOT NULL
+    UNION
+    SELECT it.id FROM item_types it JOIN types p ON it.parent_id = p.id WHERE $16::boolean
 )
 SELECT i.id, i.asset_tag, i.storage_id, i.item_type_id, i.name, i.description, i.usable, i.order_date, i.commissioned_at, i.decommissioned_at, i.decommissioning_reason, i.responsible_id, i.created_at, i.updated_at, i.deleted_at, i.attributes FROM storage_items i
 WHERE ($1::uuid IS NULL OR i.storage_id IN (SELECT id FROM subtree))
-  AND ($2::uuid IS NULL OR i.item_type_id IN (SELECT id FROM types))
-  AND (i.deleted_at IS NOT NULL) = $3::boolean
-  AND ($4::boolean IS NULL OR i.usable = $4::boolean)
-  AND ($5::uuid IS NULL OR i.responsible_id = $5::uuid)
-  AND ($6::boolean IS NULL
-       OR (i.decommissioned_at IS NOT NULL) = $6::boolean)
-  AND ($7::text = ''
-       OR i.name ILIKE $7::text OR i.description ILIKE $7::text OR i.asset_tag ILIKE $7::text
+  AND ($2::boolean OR i.storage_id IN (SELECT id FROM reach))
+  AND ($3::uuid IS NULL OR i.item_type_id IN (SELECT id FROM types))
+  AND (i.deleted_at IS NOT NULL) = $4::boolean
+  AND ($5::boolean IS NULL OR i.usable = $5::boolean)
+  AND ($6::uuid IS NULL OR i.responsible_id = $6::uuid)
+  AND ($7::boolean IS NULL
+       OR (i.decommissioned_at IS NOT NULL) = $7::boolean)
+  AND ($8::text = ''
+       OR i.name ILIKE $8::text OR i.description ILIKE $8::text OR i.asset_tag ILIKE $8::text
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_hardware h ON h.module_id = m.id
                       LEFT JOIN manufacturers mf ON mf.id = h.manufacturer_id
                       LEFT JOIN hardware_models hm ON hm.id = h.model_id
-                  WHERE m.item_id = i.id AND (mf.name ILIKE $7::text OR hm.name ILIKE $7::text
-                                              OR h.serial_number ILIKE $7::text))
+                  WHERE m.item_id = i.id AND (mf.name ILIKE $8::text OR hm.name ILIKE $8::text
+                                              OR h.serial_number ILIKE $8::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_network_hosts nh ON nh.module_id = m.id
-                  WHERE m.item_id = i.id AND nh.hostname ILIKE $7::text)
+                  WHERE m.item_id = i.id AND nh.hostname ILIKE $8::text)
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_sim_cards sc ON sc.module_id = m.id
-                  WHERE m.item_id = i.id AND (sc.provider ILIKE $7::text OR sc.phone_number ILIKE $7::text
-                                              OR sc.iccid ILIKE $7::text OR sc.imsi ILIKE $7::text))
+                  WHERE m.item_id = i.id AND (sc.provider ILIKE $8::text OR sc.phone_number ILIKE $8::text
+                                              OR sc.iccid ILIKE $8::text OR sc.imsi ILIKE $8::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_wwans w ON w.module_id = m.id
-                  WHERE m.item_id = i.id AND (w.imei ILIKE $7::text OR w.apn ILIKE $7::text))
+                  WHERE m.item_id = i.id AND (w.imei ILIKE $8::text OR w.apn ILIKE $8::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_operating_systems os ON os.module_id = m.id
-                  WHERE m.item_id = i.id AND (os.name ILIKE $7::text OR os.version ILIKE $7::text))
+                  WHERE m.item_id = i.id AND (os.name ILIKE $8::text OR os.version ILIKE $8::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_sip_clients sip ON sip.module_id = m.id
-                  WHERE m.item_id = i.id AND (sip.server ILIKE $7::text OR sip.username ILIKE $7::text
-                                              OR sip.extension ILIKE $7::text))
+                  WHERE m.item_id = i.id AND (sip.server ILIKE $8::text OR sip.username ILIKE $8::text
+                                              OR sip.extension ILIKE $8::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_bluetooth bt ON bt.module_id = m.id
-                  WHERE m.item_id = i.id AND (bt.name ILIKE $7::text OR bt.address ILIKE $7::text
-                                              OR bt.address = $8::macaddr::text))
+                  WHERE m.item_id = i.id AND (bt.name ILIKE $8::text OR bt.address ILIKE $8::text
+                                              OR bt.address = $9::macaddr::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_network_interfaces n ON n.module_id = m.id
-                  WHERE m.item_id = i.id AND (n.mac::text ILIKE $7::text OR n.mac = $8::macaddr)))
-  AND (NOT $9::boolean OR (lower(i.name), i.id) > ($10::text, $11::uuid))
+                  WHERE m.item_id = i.id AND (n.mac::text ILIKE $8::text OR n.mac = $9::macaddr)))
+  AND (NOT $10::boolean OR (lower(i.name), i.id) > ($11::text, $12::uuid))
 ORDER BY lower(i.name), i.id
-LIMIT $12
+LIMIT $13
 `
 
 type ListStorageItemsParams struct {
 	StorageID       pgtype.UUID
+	AllStorages     bool
 	TypeID          pgtype.UUID
 	Deleted         bool
 	Usable          pgtype.Bool
@@ -537,17 +552,21 @@ type ListStorageItemsParams struct {
 	CursorID        uuid.UUID
 	RowLimit        int32
 	Recursive       bool
+	StorageIds      []uuid.UUID
 	IncludeSubtypes bool
 }
 
 // One page of the items matching the filters, ordered by name. A NULL
-// @storage_id searches all storages; @recursive adds its subtree. A NULL
+// @storage_id searches all storages; @recursive adds its subtree. Only
+// items in storages within reach are listed: every storage with
+// @all_storages, else the subtrees of @storage_ids. A NULL
 // @type_id keeps every type; @include_subtypes adds its descendants.
 // @pattern is a pre-escaped ILIKE pattern ('%term%'), empty for no search;
 // @mac matches interface MACs and Bluetooth addresses exactly.
 func (q *Queries) ListStorageItems(ctx context.Context, arg ListStorageItemsParams) ([]StorageItem, error) {
 	rows, err := q.db.Query(ctx, listStorageItems,
 		arg.StorageID,
+		arg.AllStorages,
 		arg.TypeID,
 		arg.Deleted,
 		arg.Usable,
@@ -560,6 +579,7 @@ func (q *Queries) ListStorageItems(ctx context.Context, arg ListStorageItemsPara
 		arg.CursorID,
 		arg.RowLimit,
 		arg.Recursive,
+		arg.StorageIds,
 		arg.IncludeSubtypes,
 	)
 	if err != nil {

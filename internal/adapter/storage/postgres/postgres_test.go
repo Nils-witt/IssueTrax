@@ -126,6 +126,7 @@ func repositories(db *postgres.DB) service.Repositories {
 		Tx:                db,
 		Projects:          postgres.NewProjectRepository(db),
 		ProjectMembers:    postgres.NewProjectMemberRepository(db),
+		StorageMembers:    postgres.NewStorageMemberRepository(db),
 		Issues:            postgres.NewIssueRepository(db),
 		Tags:              postgres.NewTagRepository(db),
 		Comments:          postgres.NewCommentRepository(db),

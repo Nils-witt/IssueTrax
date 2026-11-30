@@ -36,6 +36,7 @@ import FilterListIcon from '@mui/icons-material/FilterList';
 import HomeIcon from '@mui/icons-material/HomeOutlined';
 import InventoryIcon from '@mui/icons-material/Inventory2Outlined';
 import ItemIcon from '@mui/icons-material/WidgetsOutlined';
+import PermissionsIcon from '@mui/icons-material/ManageAccountsOutlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import SearchIcon from '@mui/icons-material/Search';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -43,21 +44,26 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import {
   useCreateStorage,
+  useRemoveStorageMember,
+  useSetStorageMember,
   useStorage,
   useStorageChildren,
   useStorageItems,
   useStorageItemSearch,
+  useStorageMembers,
   useStoragePath,
   useUpdateStorage,
   useUpdateStorageItem,
   useUsers,
 } from '../api/hooks';
-import type { ItemTypeRef, Page, Storage, StorageItem, StorageItemFilter, User } from '../api/types';
+import type { ItemTypeRef, Page, ProjectRole, Storage, StorageItem, StorageItemFilter, User } from '../api/types';
 import { ErrorMessage } from '../components/ErrorMessage';
 import { ItemTypePicker } from '../components/ItemTypePicker';
 import { KeyText } from '../components/KeyText';
 import { Loading } from '../components/Loading';
+import { MembersEditor } from '../components/MembersEditor';
 import { fieldErrorText } from '../lib/errors';
+import { roleAtLeast } from '../lib/projectRole';
 import { StorageItemDetails } from './StorageItemDetails';
 import { StorageItemDialog } from './StorageItemDialog';
 
@@ -66,6 +72,7 @@ type DialogState =
   | { kind: 'create'; parent: Storage | null }
   | { kind: 'rename'; storage: Storage }
   | { kind: 'move'; storage: Storage }
+  | { kind: 'permissions'; storage: Storage }
   | { kind: 'createItem'; storage: Storage }
   | { kind: 'moveItem'; item: StorageItem };
 
@@ -75,6 +82,7 @@ interface StorageActions {
   onAddChild: (storage: Storage) => void;
   onRename: (storage: Storage) => void;
   onMove: (storage: Storage) => void;
+  onPermissions: (storage: Storage) => void;
 }
 
 /** The sidebar tree: storages with their items as leaves. */
@@ -140,6 +148,7 @@ export function StoragesPage() {
     onAddChild: (parent) => setDialog({ kind: 'create', parent }),
     onRename: (storage) => setDialog({ kind: 'rename', storage }),
     onMove: (storage) => setDialog({ kind: 'move', storage }),
+    onPermissions: (storage) => setDialog({ kind: 'permissions', storage }),
   };
 
   // Open the tree down to whatever is selected, wherever the selection came
@@ -244,6 +253,7 @@ export function StoragesPage() {
       {dialog?.kind === 'create' && <NameDialog parent={dialog.parent} onClose={close} />}
       {dialog?.kind === 'rename' && <NameDialog storage={dialog.storage} onClose={close} />}
       {dialog?.kind === 'move' && <MoveDialog storage={dialog.storage} onClose={close} />}
+      {dialog?.kind === 'permissions' && <PermissionsDialog storageId={dialog.storage.id} onClose={close} />}
       {dialog?.kind === 'createItem' && (
         <StorageItemDialog storage={dialog.storage} onClose={close} onSaved={(item) => selectItem(item.id)} />
       )}
@@ -300,6 +310,9 @@ function StorageNode({ storage, depth, picker, browse }: { storage: Storage } & 
   // become the new parent. While browsing, items count as content too; deleted
   // ones are not counted, so with them shown every storage may hold some.
   const excluded = picker?.excludeId === storage.id;
+  // Only storages the user edits can take in what is moved; others stay
+  // open to reach storages below them the user may edit.
+  const pickable = !excluded && roleAtLeast(storage.role, 'editor');
   const expandable = picker
     ? storage.childCount > 0 && !excluded
     : storage.childCount > 0 || storage.itemCount > 0 || !!browse?.filter.deleted;
@@ -332,8 +345,9 @@ function StorageNode({ storage, depth, picker, browse }: { storage: Storage } & 
         <ListItemButton
           selected={picker.selected === storage.id}
           disabled={excluded}
-          onClick={() => picker.onSelect(storage.id)}
-          sx={{ pl: indent(depth) }}
+          aria-disabled={!pickable}
+          onClick={() => pickable && picker.onSelect(storage.id)}
+          sx={{ pl: indent(depth), color: pickable ? undefined : 'text.disabled' }}
         >
           {toggle}
           {icon}
@@ -388,7 +402,7 @@ function StorageNode({ storage, depth, picker, browse }: { storage: Storage } & 
   );
 }
 
-/** The add, rename and move actions of one storage. */
+/** The add, rename, move and permission actions of one storage, as far as the user's role there allows. */
 function StorageMenu({ storage, actions }: { storage: Storage; actions: StorageActions }) {
   const { t } = useTranslation();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -411,10 +425,15 @@ function StorageMenu({ storage, actions }: { storage: Storage; actions: StorageA
         <MoreVertIcon fontSize="small" />
       </IconButton>
       <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
-        {entry(t('storageItems.add'), <ItemIcon fontSize="small" />, actions.onAddItem)}
-        {entry(t('storages.addChild'), <AddIcon fontSize="small" />, actions.onAddChild)}
-        {entry(t('storages.rename'), <EditIcon fontSize="small" />, actions.onRename)}
-        {entry(t('storages.move'), <DriveFileMoveIcon fontSize="small" />, actions.onMove)}
+        {roleAtLeast(storage.role, 'editor') && [
+          entry(t('storageItems.add'), <ItemIcon fontSize="small" />, actions.onAddItem),
+          entry(t('storages.addChild'), <AddIcon fontSize="small" />, actions.onAddChild),
+        ]}
+        {roleAtLeast(storage.role, 'maintainer') && [
+          entry(t('storages.rename'), <EditIcon fontSize="small" />, actions.onRename),
+          entry(t('storages.move'), <DriveFileMoveIcon fontSize="small" />, actions.onMove),
+        ]}
+        {entry(t('storages.permissions'), <PermissionsIcon fontSize="small" />, actions.onPermissions)}
       </Menu>
     </>
   );
@@ -603,20 +622,33 @@ function StorageOverview({
             </Typography>
           </Box>
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', flexShrink: 0 }}>
-            <Button size="small" variant="contained" startIcon={<AddIcon />} onClick={() => actions.onAddItem(st)}>
-              {t('storageItems.add')}
-            </Button>
-            <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={() => actions.onAddChild(st)}>
-              {t('storages.addChild')}
-            </Button>
-            <Tooltip title={t('storages.rename')}>
-              <IconButton size="small" aria-label={t('storages.renameNamed', { name: st.name })} onClick={() => actions.onRename(st)}>
-                <EditIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-            <Tooltip title={t('storages.move')}>
-              <IconButton size="small" aria-label={t('storages.moveNamed', { name: st.name })} onClick={() => actions.onMove(st)}>
-                <DriveFileMoveIcon fontSize="small" />
+            {roleAtLeast(st.role, 'editor') && (
+              <>
+                <Button size="small" variant="contained" startIcon={<AddIcon />} onClick={() => actions.onAddItem(st)}>
+                  {t('storageItems.add')}
+                </Button>
+                <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={() => actions.onAddChild(st)}>
+                  {t('storages.addChild')}
+                </Button>
+              </>
+            )}
+            {roleAtLeast(st.role, 'maintainer') && (
+              <>
+                <Tooltip title={t('storages.rename')}>
+                  <IconButton size="small" aria-label={t('storages.renameNamed', { name: st.name })} onClick={() => actions.onRename(st)}>
+                    <EditIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title={t('storages.move')}>
+                  <IconButton size="small" aria-label={t('storages.moveNamed', { name: st.name })} onClick={() => actions.onMove(st)}>
+                    <DriveFileMoveIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              </>
+            )}
+            <Tooltip title={t('storages.permissions')}>
+              <IconButton size="small" aria-label={t('storages.permissionsNamed', { name: st.name })} onClick={() => actions.onPermissions(st)}>
+                <PermissionsIcon fontSize="small" />
               </IconButton>
             </Tooltip>
           </Stack>
@@ -894,6 +926,53 @@ function MoveDialog({ storage, onClose }: { storage: Storage; onClose: () => voi
         <Button variant="contained" disabled={unchanged} loading={update.isPending} onClick={submit}>
           {t('storages.moveHere')}
         </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/** Who may do what in a storage: its default role and members; only maintainers can change them. */
+function PermissionsDialog({ storageId, onClose }: { storageId: string; onClose: () => void }) {
+  const { t } = useTranslation();
+  // Loaded afresh so the dialog follows changes to the role or default role.
+  const storage = useStorage(storageId);
+  const members = useStorageMembers(storageId);
+  const setMember = useSetStorageMember(storageId);
+  const removeMember = useRemoveStorageMember(storageId);
+  const update = useUpdateStorage();
+  const st = storage.data;
+
+  const label = (r: ProjectRole) => (r === 'none' && st?.parentId ? t('storages.inherit') : t(`roles.${r}`));
+
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="md" aria-labelledby="storage-permissions-title">
+      <DialogTitle id="storage-permissions-title">{t('storages.permissionsTitle', { name: st?.name ?? '…' })}</DialogTitle>
+      <DialogContent>
+        {storage.isPending && <Loading />}
+        <ErrorMessage error={storage.error} />
+        {st && (
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <DialogContentText>{t('storages.permissionsIntro')}</DialogContentText>
+            <MembersEditor
+              role={st.role}
+              defaultRole={{
+                value: st.defaultRole,
+                onChange: (role) => update.mutate({ id: st.id, input: { defaultRole: role } }),
+                isPending: update.isPending,
+                error: update.error,
+              }}
+              members={members}
+              setMember={setMember}
+              removeMember={removeMember}
+              texts={{ label, hint: (r) => t(`storages.roleHint.${r}`) }}
+              canMaintain={roleAtLeast(st.role, 'maintainer')}
+              labelledBy="storage-permissions-title"
+            />
+          </Stack>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>{t('app.close')}</Button>
       </DialogActions>
     </Dialog>
   );

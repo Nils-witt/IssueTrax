@@ -36,6 +36,9 @@ const (
 	AuditAttachmentDelete AuditAction = "attachment.delete"
 	AuditStorageCreate    AuditAction = "storage.create"
 	AuditStorageUpdate    AuditAction = "storage.update"
+	// AuditStorageMember records a person's role in a storage being set or
+	// removed.
+	AuditStorageMember AuditAction = "storage.member"
 
 	AuditStorageItemCreate  AuditAction = "storage_item.create"
 	AuditStorageItemUpdate  AuditAction = "storage_item.update"
@@ -67,7 +70,7 @@ const (
 var AuditActions = []AuditAction{
 	AuditLogin, AuditLoginFailed, AuditLogout, AuditProjectCreate, AuditProjectUpdate, AuditProjectMember, AuditIssueCreate,
 	AuditIssueUpdate, AuditTagUpdate, AuditCommentCreate, AuditCommentUpdate, AuditCommentDelete,
-	AuditAttachmentCreate, AuditAttachmentDelete, AuditStorageCreate, AuditStorageUpdate,
+	AuditAttachmentCreate, AuditAttachmentDelete, AuditStorageCreate, AuditStorageUpdate, AuditStorageMember,
 	AuditStorageItemCreate, AuditStorageItemUpdate, AuditStorageItemDelete, AuditStorageItemRestore,
 	AuditItemTypeCreate, AuditItemTypeUpdate, AuditItemTypeDelete, AuditItemTypeRestore,
 	AuditManufacturerCreate, AuditManufacturerUpdate, AuditManufacturerDelete, AuditManufacturerRestore,

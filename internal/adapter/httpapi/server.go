@@ -155,7 +155,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	// Everything else under /api requires a session or an API key. API
 	// keys need the scopes named per route (and access to the {key}
 	// project), people a role in the {key} project that allows those
-	// scopes; service accounts are managed by people only, and the audit
+	// scopes; storage roles are checked by the storage services; service accounts are managed by people only, and the audit
 	// log is read by admins (checked by the audit service).
 	mux.Handle("GET /api/me", h.authed(h.me))
 	mux.Handle("GET /api/users", h.scoped(h.listUsers, domain.ScopeUsersRead))
@@ -191,10 +191,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	mux.Handle("POST /api/projects/{key}/issues/{number}/attachments", h.scoped(h.uploadAttachment, domain.ScopeAttachmentsWrite))
 	mux.Handle("GET /api/projects/{key}/issues/{number}/attachments/{attachmentId}", h.scoped(h.downloadAttachment, domain.ScopeIssuesRead))
 	mux.Handle("DELETE /api/projects/{key}/issues/{number}/attachments/{attachmentId}", h.scoped(h.deleteAttachment, domain.ScopeAttachmentsWrite))
-	mux.Handle("GET /api/storages", h.scoped(h.listStorages, domain.ScopeStorageRead))
-	mux.Handle("POST /api/storages", h.scoped(h.createStorage, domain.ScopeStorageWrite))
-	mux.Handle("GET /api/storages/{id}", h.scoped(h.getStorage, domain.ScopeStorageRead))
-	mux.Handle("PATCH /api/storages/{id}", h.scoped(h.updateStorage, domain.ScopeStorageWrite))
+	h.storageRoutes(mux)
 	mux.Handle("GET /api/item-types", h.scoped(h.listItemTypes, domain.ScopeCatalogRead))
 	mux.Handle("POST /api/item-types", h.scoped(h.createItemType, domain.ScopeCatalogWrite))
 	mux.Handle("GET /api/item-types/{id}", h.scoped(h.getItemType, domain.ScopeCatalogRead))
@@ -203,6 +200,24 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	mux.Handle("POST /api/item-types/{id}/restore", h.scoped(h.restoreItemType, domain.ScopeCatalogWrite))
 	mux.Handle("GET /api/item-types/{id}/next-asset-tag", h.scoped(h.nextAssetTag, domain.ScopeCatalogRead))
 	h.catalogRoutes(mux)
+
+	// Unknown /api paths must 404 as JSON rather than fall through to the SPA.
+	mux.HandleFunc("/api/", notFound)
+	mux.Handle("/", spa)
+
+	return securityHeaders(csrf.Handler(withRequestInfo(mux)), !cfg.InsecureCookies), nil
+}
+
+// storageRoutes registers the storage and storage item routes. Storage
+// roles are checked by the storage services.
+func (h *Handler) storageRoutes(mux *http.ServeMux) {
+	mux.Handle("GET /api/storages", h.scoped(h.listStorages, domain.ScopeStorageRead))
+	mux.Handle("POST /api/storages", h.scoped(h.createStorage, domain.ScopeStorageWrite))
+	mux.Handle("GET /api/storages/{id}", h.scoped(h.getStorage, domain.ScopeStorageRead))
+	mux.Handle("PATCH /api/storages/{id}", h.scoped(h.updateStorage, domain.ScopeStorageWrite))
+	mux.Handle("GET /api/storages/{id}/members", h.scoped(h.listStorageMembers, domain.ScopeStorageRead))
+	mux.Handle("PUT /api/storages/{id}/members/{userId}", h.scoped(h.setStorageMember, domain.ScopeStorageWrite))
+	mux.Handle("DELETE /api/storages/{id}/members/{userId}", h.scoped(h.removeStorageMember, domain.ScopeStorageWrite))
 	mux.Handle("GET /api/storages/{id}/storage-items", h.scoped(h.listStorageItemsInStorage, domain.ScopeStorageRead))
 	mux.Handle("GET /api/storage-items", h.scoped(h.searchStorageItems, domain.ScopeStorageRead))
 	mux.Handle("POST /api/storage-items", h.scoped(h.createStorageItem, domain.ScopeStorageWrite))
@@ -211,12 +226,6 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	mux.Handle("DELETE /api/storage-items/{id}", h.scoped(h.deleteStorageItem, domain.ScopeStorageWrite))
 	mux.Handle("POST /api/storage-items/{id}/restore", h.scoped(h.restoreStorageItem, domain.ScopeStorageWrite))
 	mux.Handle("GET /api/storage-items/{id}/issues", h.scoped(h.listStorageItemIssues, domain.ScopeStorageRead, domain.ScopeIssuesRead))
-
-	// Unknown /api paths must 404 as JSON rather than fall through to the SPA.
-	mux.HandleFunc("/api/", notFound)
-	mux.Handle("/", spa)
-
-	return securityHeaders(csrf.Handler(withRequestInfo(mux)), !cfg.InsecureCookies), nil
 }
 
 // missingDependency reports whether a required service or the logger is nil.

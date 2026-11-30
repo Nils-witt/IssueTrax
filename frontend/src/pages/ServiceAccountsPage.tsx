@@ -250,6 +250,7 @@ function GrantDialog({ account, onClose }: { account: ServiceAccount; onClose: (
 
   const scopesError = fieldErrorTextUnder(t, setGrant.error, 'scopes');
   const projectsError = fieldErrorTextUnder(t, setGrant.error, 'projects');
+  const storagesError = fieldErrorTextUnder(t, setGrant.error, 'storages');
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -265,8 +266,14 @@ function GrantDialog({ account, onClose }: { account: ServiceAccount; onClose: (
         <DialogContent>
           <Stack spacing={2}>
             <DialogContentText>{t('grants.accountHint')}</DialogContentText>
-            <GrantEditor value={grant} onChange={setGrantValue} scopesError={scopesError} projectsError={projectsError} />
-            <ErrorMessage error={setGrant.error && !scopesError && !projectsError ? setGrant.error : null} />
+            <GrantEditor
+              value={grant}
+              onChange={setGrantValue}
+              scopesError={scopesError}
+              projectsError={projectsError}
+              storagesError={storagesError}
+            />
+            <ErrorMessage error={setGrant.error && !scopesError && !projectsError && !storagesError ? setGrant.error : null} />
           </Stack>
         </DialogContent>
         <DialogActions>
@@ -293,6 +300,7 @@ function CreateKeyDialog({ account, onClose }: { account: ServiceAccount; onClos
   const expiresError = fieldErrorText(t, create.error, 'expiresAt');
   const scopesError = fieldErrorTextUnder(t, create.error, 'scopes');
   const projectsError = fieldErrorTextUnder(t, create.error, 'projects');
+  const storagesError = fieldErrorTextUnder(t, create.error, 'storages');
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -376,11 +384,12 @@ function CreateKeyDialog({ account, onClose }: { account: ServiceAccount; onClos
                   limit={account.grant}
                   scopesError={scopesError}
                   projectsError={projectsError}
+                  storagesError={storagesError}
                 />
               )}
             </Stack>
             <ErrorMessage
-              error={create.error && !nameError && !expiresError && !scopesError && !projectsError ? create.error : null}
+              error={create.error && !nameError && !expiresError && !scopesError && !projectsError && !storagesError ? create.error : null}
             />
           </Stack>
         </DialogContent>

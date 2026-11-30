@@ -161,12 +161,7 @@ func (s *ProjectService) ListMembers(ctx context.Context, key domain.ProjectKey)
 		return nil, err
 	}
 
-	slices.SortFunc(views, func(a, b port.ProjectMemberView) int {
-		return cmp.Or(
-			cmp.Compare(strings.ToLower(a.User.DisplayName), strings.ToLower(b.User.DisplayName)),
-			cmp.Compare(a.User.ID.String(), b.User.ID.String()),
-		)
-	})
+	slices.SortFunc(views, func(a, b port.ProjectMemberView) int { return compareUsers(a.User, b.User) })
 
 	return views, nil
 }
@@ -195,7 +190,7 @@ func (s *ProjectService) SetMember(
 			return err
 		}
 
-		user, err := s.memberUser(ctx, userID)
+		user, err := memberUser(ctx, s.repos, userID)
 		if err != nil {
 			return err
 		}
@@ -288,10 +283,11 @@ func (s *ProjectService) RemoveMember(ctx context.Context, actor domain.User, ke
 	return nil
 }
 
-// memberUser loads the person who should become a member. Unknown users
-// and service accounts (which have grants instead) are invalid.
-func (s *ProjectService) memberUser(ctx context.Context, id domain.UserID) (domain.User, error) {
-	user, err := s.repos.Users.Get(ctx, id)
+// memberUser loads the person who should become a project or storage
+// member. Unknown users and service accounts (which have grants instead)
+// are invalid.
+func memberUser(ctx context.Context, repos Repositories, id domain.UserID) (domain.User, error) {
+	user, err := repos.Users.Get(ctx, id)
 	if errors.Is(err, domain.ErrUserNotFound) {
 		return domain.User{}, domain.NewValidationError(map[string]string{"userId": domain.FieldUnknown})
 	}
@@ -305,6 +301,14 @@ func (s *ProjectService) memberUser(ctx context.Context, id domain.UserID) (doma
 	}
 
 	return user, nil
+}
+
+// compareUsers orders users by display name, ignoring case, then ID.
+func compareUsers(a, b domain.User) int {
+	return cmp.Or(
+		cmp.Compare(strings.ToLower(a.DisplayName), strings.ToLower(b.DisplayName)),
+		cmp.Compare(a.ID.String(), b.ID.String()),
+	)
 }
 
 // memberField names a member's role in the audit log.

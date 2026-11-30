@@ -16,7 +16,7 @@ import (
 // addItem creates a usable item of typ in storage, with the proposed asset
 // tag when tag is empty.
 func (f *fixture) addItem(
-	t *testing.T, storage domain.StorageListItem, typ port.ItemTypeView, name string, edit func(*port.CreateStorageItemInput),
+	t *testing.T, storage port.StorageView, typ port.ItemTypeView, name string, edit func(*port.CreateStorageItemInput),
 ) port.StorageItemView {
 	t.Helper()
 
@@ -30,7 +30,7 @@ func (f *fixture) addItem(
 		edit(&in)
 	}
 
-	item, err := f.items.Create(t.Context(), testActor, in)
+	item, err := f.items.Create(t.Context(), testActor, domain.FullGrant(), in)
 	if err != nil {
 		t.Fatalf("create item %s: %v", name, err)
 	}
@@ -88,7 +88,7 @@ func TestStorageItemService_Create(t *testing.T) {
 		t.Fatalf("changes = %v", changes)
 	}
 
-	got, err := f.items.Get(t.Context(), item.ID)
+	got, err := f.items.Get(t.Context(), domain.FullGrant(), item.ID)
 	if err != nil || got.Name != "Core switch" {
 		t.Fatalf("Get() = %+v, %v", got, err)
 	}
@@ -134,11 +134,11 @@ func TestStorageItemService_AssetTags(t *testing.T) {
 
 	// Taken tags conflict ignoring case, deleted items included.
 	gone := f.addItem(t, shelf, chair, "gone", nil)
-	if err := f.items.Delete(t.Context(), testActor, gone.ID); err != nil {
+	if err := f.items.Delete(t.Context(), testActor, domain.FullGrant(), gone.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	_, err := f.items.Create(t.Context(), testActor, port.CreateStorageItemInput{
+	_, err := f.items.Create(t.Context(), testActor, domain.FullGrant(), port.CreateStorageItemInput{
 		AssetTag: "inv-00001", Name: "x", StorageID: shelf.ID, TypeID: chair.ID, Usable: new(true),
 	})
 	wantCode(t, err, domain.CodeAssetTagTaken)
@@ -168,7 +168,7 @@ func TestStorageItemService_ConcurrentProposals(t *testing.T) {
 
 	for range 2 {
 		wg.Go(func() {
-			_, err := f.items.Create(t.Context(), testActor, port.CreateStorageItemInput{
+			_, err := f.items.Create(t.Context(), testActor, domain.FullGrant(), port.CreateStorageItemInput{
 				AssetTag: tag, Name: "chair", StorageID: shelf.ID, TypeID: typ.ID, Usable: new(true),
 			})
 
@@ -230,7 +230,7 @@ func TestStorageItemService_CreateRejects(t *testing.T) {
 			in := valid()
 			tt.edit(&in)
 
-			_, err := f.items.Create(t.Context(), testActor, in)
+			_, err := f.items.Create(t.Context(), testActor, domain.FullGrant(), in)
 			if tt.code != "" {
 				wantCode(t, err, tt.code)
 			} else {
@@ -255,7 +255,7 @@ func TestStorageItemService_Update(t *testing.T) {
 
 	f.changes.take()
 
-	got, err := f.items.Update(t.Context(), testActor, item.ID, port.UpdateStorageItemInput{
+	got, err := f.items.Update(t.Context(), testActor, domain.FullGrant(), item.ID, port.UpdateStorageItemInput{
 		StorageID: &box.ID, TypeID: &router.ID, Usable: new(false),
 		DecommissionedAt:      &domain.StorageItemDateChange{At: &testNow},
 		DecommissioningReason: new("broken"),
@@ -285,7 +285,7 @@ func TestStorageItemService_Update(t *testing.T) {
 	}
 
 	// Unchanged values are not recorded.
-	if _, err := f.items.Update(t.Context(), testActor, item.ID, port.UpdateStorageItemInput{Name: new("sw1")}); err != nil {
+	if _, err := f.items.Update(t.Context(), testActor, domain.FullGrant(), item.ID, port.UpdateStorageItemInput{Name: new("sw1")}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -295,7 +295,7 @@ func TestStorageItemService_Update(t *testing.T) {
 }
 
 // wantUpdated checks the result of TestStorageItemService_Update's edit.
-func wantUpdated(t *testing.T, got, before port.StorageItemView, box domain.StorageListItem, eth domain.Module) {
+func wantUpdated(t *testing.T, got, before port.StorageItemView, box port.StorageView, eth domain.Module) {
 	t.Helper()
 
 	if got.StorageID != box.ID || got.Type.Name != "Router" || got.Usable || got.DecommissionedAt == nil ||
@@ -317,7 +317,7 @@ func TestStorageItemService_UpdateDeletedType(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := f.items.Update(t.Context(), testActor, item.ID, port.UpdateStorageItemInput{TypeID: &sw.ID})
+	_, err := f.items.Update(t.Context(), testActor, domain.FullGrant(), item.ID, port.UpdateStorageItemInput{TypeID: &sw.ID})
 	wantCode(t, err, domain.CodeItemTypeDeleted)
 
 	// An item keeps a type that is deleted after it was given.
@@ -325,7 +325,7 @@ func TestStorageItemService_UpdateDeletedType(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := f.items.Update(t.Context(), testActor, item.ID, port.UpdateStorageItemInput{Name: new("r2")}); err != nil {
+	if _, err := f.items.Update(t.Context(), testActor, domain.FullGrant(), item.ID, port.UpdateStorageItemInput{Name: new("r2")}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -338,21 +338,21 @@ func TestStorageItemService_DeleteAndRestore(t *testing.T) {
 	typ := f.addType(t, nil, port.CreateItemTypeInput{Name: "Chair"})
 	item := f.addItem(t, shelf, typ, "chair", nil)
 
-	if err := f.items.Delete(t.Context(), testActor, item.ID); err != nil {
+	if err := f.items.Delete(t.Context(), testActor, domain.FullGrant(), item.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	wantCode(t, f.items.Delete(t.Context(), testActor, item.ID), domain.CodeStorageItemDeleted)
+	wantCode(t, f.items.Delete(t.Context(), testActor, domain.FullGrant(), item.ID), domain.CodeStorageItemDeleted)
 
-	_, err := f.items.Update(t.Context(), testActor, item.ID, port.UpdateStorageItemInput{Name: new("x")})
+	_, err := f.items.Update(t.Context(), testActor, domain.FullGrant(), item.ID, port.UpdateStorageItemInput{Name: new("x")})
 	wantCode(t, err, domain.CodeStorageItemDeleted)
 
-	restored, err := f.items.Restore(t.Context(), testActor, item.ID)
+	restored, err := f.items.Restore(t.Context(), testActor, domain.FullGrant(), item.ID)
 	if err != nil || restored.IsDeleted() {
 		t.Fatalf("Restore() = %+v, %v", restored, err)
 	}
 
-	_, err = f.items.Restore(t.Context(), testActor, item.ID)
+	_, err = f.items.Restore(t.Context(), testActor, domain.FullGrant(), item.ID)
 	wantCode(t, err, domain.CodeStorageItemNotDeleted)
 
 	actions := []domain.AuditAction{}
@@ -391,7 +391,7 @@ func TestStorageItemService_ListAndSearch(t *testing.T) {
 	list := func(filter port.StorageItemFilter) []string {
 		t.Helper()
 
-		page, err := f.items.Search(t.Context(), filter, firstPage(t, 0))
+		page, err := f.items.Search(t.Context(), domain.FullGrant(), filter, firstPage(t, 0))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -422,17 +422,17 @@ func TestStorageItemService_ListAndSearch(t *testing.T) {
 		}
 	}
 
-	direct, err := f.items.ListInStorage(t.Context(), room.ID, port.StorageItemFilter{}, firstPage(t, 0))
+	direct, err := f.items.ListInStorage(t.Context(), domain.FullGrant(), room.ID, port.StorageItemFilter{}, firstPage(t, 0))
 	if err != nil || !slices.Equal(itemNames(direct.Items), []string{"Router"}) {
 		t.Fatalf("ListInStorage(direct) = %v, %v", itemNames(direct.Items), err)
 	}
 
-	deep, err := f.items.ListInStorage(t.Context(), room.ID, port.StorageItemFilter{Recursive: true}, firstPage(t, 0))
+	deep, err := f.items.ListInStorage(t.Context(), domain.FullGrant(), room.ID, port.StorageItemFilter{Recursive: true}, firstPage(t, 0))
 	if err != nil || len(deep.Items) != 3 {
 		t.Fatalf("ListInStorage(recursive) = %v, %v", itemNames(deep.Items), err)
 	}
 
-	_, err = f.items.ListInStorage(t.Context(), domain.StorageID(uuid.New()), port.StorageItemFilter{}, firstPage(t, 0))
+	_, err = f.items.ListInStorage(t.Context(), domain.FullGrant(), domain.StorageID(uuid.New()), port.StorageItemFilter{}, firstPage(t, 0))
 	wantCode(t, err, domain.CodeStorageNotFound)
 }
 
@@ -442,7 +442,7 @@ func TestStorageItemService_ListAndSearch(t *testing.T) {
 type requiredModulesFixture struct {
 	*fixture
 
-	shelf             domain.StorageListItem
+	shelf             port.StorageView
 	device, sw, chair port.ItemTypeView
 }
 
@@ -470,7 +470,7 @@ func (f requiredModulesFixture) create(t *testing.T, typ port.ItemTypeView, modu
 		t.Fatal(err)
 	}
 
-	return f.items.Create(t.Context(), testActor, port.CreateStorageItemInput{
+	return f.items.Create(t.Context(), testActor, domain.FullGrant(), port.CreateStorageItemInput{
 		AssetTag: tag, Name: "Item", StorageID: f.shelf.ID, TypeID: typ.ID, Usable: new(true), Modules: modules,
 	})
 }
@@ -530,11 +530,11 @@ func TestStorageItemService_RequiredModules(t *testing.T) {
 
 	// Removing a required module fails; keeping enough succeeds.
 	modules := storedParams(item)[1:] // without the hardware module, sorted first
-	_, err = f.items.Update(t.Context(), testActor, item.ID, port.UpdateStorageItemInput{Modules: &modules})
+	_, err = f.items.Update(t.Context(), testActor, domain.FullGrant(), item.ID, port.UpdateStorageItemInput{Modules: &modules})
 	wantField(t, err, "modules.hardware", domain.FieldTooFew)
 
 	modules = storedParams(item)[:3]
-	if _, err := f.items.Update(t.Context(), testActor, item.ID, port.UpdateStorageItemInput{Modules: &modules}); err != nil {
+	if _, err := f.items.Update(t.Context(), testActor, domain.FullGrant(), item.ID, port.UpdateStorageItemInput{Modules: &modules}); err != nil {
 		t.Fatalf("drop the extra interface: %v", err)
 	}
 
@@ -544,10 +544,10 @@ func TestStorageItemService_RequiredModules(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = f.items.Update(t.Context(), testActor, plain.ID, port.UpdateStorageItemInput{TypeID: &f.device.ID})
+	_, err = f.items.Update(t.Context(), testActor, domain.FullGrant(), plain.ID, port.UpdateStorageItemInput{TypeID: &f.device.ID})
 	wantField(t, err, "modules.hardware", domain.FieldTooFew)
 
-	if _, err := f.items.Update(t.Context(), testActor, plain.ID, port.UpdateStorageItemInput{
+	if _, err := f.items.Update(t.Context(), testActor, domain.FullGrant(), plain.ID, port.UpdateStorageItemInput{
 		TypeID: &f.device.ID, Modules: &[]domain.ModuleParams{hwModule()},
 	}); err != nil {
 		t.Fatalf("retype with the required module: %v", err)
@@ -568,16 +568,16 @@ func TestStorageItemService_RequiredModulesAddedLater(t *testing.T) {
 
 	f.setDefaults(t, f.chair, domain.ModuleDefault{Module: domain.ModuleNetworkInterface, Count: 3})
 
-	if _, err := f.items.Update(t.Context(), testActor, item.ID, port.UpdateStorageItemInput{Name: new("Renamed")}); err != nil {
+	if _, err := f.items.Update(t.Context(), testActor, domain.FullGrant(), item.ID, port.UpdateStorageItemInput{Name: new("Renamed")}); err != nil {
 		t.Fatalf("edit an item that predates the requirement: %v", err)
 	}
 
 	none := []domain.ModuleParams{}
-	_, err = f.items.Update(t.Context(), testActor, item.ID, port.UpdateStorageItemInput{Modules: &none})
+	_, err = f.items.Update(t.Context(), testActor, domain.FullGrant(), item.ID, port.UpdateStorageItemInput{Modules: &none})
 	wantField(t, err, "modules.network_interface", domain.FieldTooFew)
 
 	more := []domain.ModuleParams{ethModule("eth0"), ethModule("eth1")}
-	if _, err := f.items.Update(t.Context(), testActor, item.ID, port.UpdateStorageItemInput{Modules: &more}); err != nil {
+	if _, err := f.items.Update(t.Context(), testActor, domain.FullGrant(), item.ID, port.UpdateStorageItemInput{Modules: &more}); err != nil {
 		t.Fatalf("fill up an item that predates the requirement: %v", err)
 	}
 }

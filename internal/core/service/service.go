@@ -27,6 +27,8 @@ type Repositories struct {
 	Attachments port.AttachmentRepository
 	// Storages stores the physical storage location tree.
 	Storages port.StorageRepository
+	// StorageMembers stores who may do what in storages.
+	StorageMembers port.StorageMemberRepository
 	// ItemTypes stores the item type tree.
 	ItemTypes port.ItemTypeRepository
 	// StorageItems stores the items kept in storages with their modules.

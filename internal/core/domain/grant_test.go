@@ -10,7 +10,9 @@ import (
 func grant(t *testing.T, allScopes bool, scopes []string, allProjects bool, projects []string) domain.Grant {
 	t.Helper()
 
-	g, err := domain.NewGrant(allScopes, scopes, allProjects, projects)
+	g, err := domain.NewGrant(domain.GrantParams{
+		AllScopes: allScopes, Scopes: scopes, AllProjects: allProjects, Projects: projects, AllStorages: true,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,8 +41,13 @@ func TestNewGrant(t *testing.T) {
 		t.Errorf("NewGrant(all, all) = %+v, want full grant (lists ignored)", all)
 	}
 
-	_, err := domain.NewGrant(false, []string{"issues:read", "issues:delete"}, false, []string{"TRAX", "no key"})
-	wantFields(t, err, map[string]string{"scopes.1": domain.FieldInvalid, "projects.1": domain.FieldInvalid})
+	_, err := domain.NewGrant(domain.GrantParams{
+		Scopes: []string{"issues:read", "issues:delete"}, Projects: []string{"TRAX", "no key"},
+		Storages: []string{"0190f5b4-0000-7000-8000-000000000001", "shelf"},
+	})
+	wantFields(t, err, map[string]string{
+		"scopes.1": domain.FieldInvalid, "projects.1": domain.FieldInvalid, "storages.1": domain.FieldInvalid,
+	})
 }
 
 func TestGrant_Allowed(t *testing.T) {
@@ -91,7 +98,7 @@ func TestGrant_Intersect(t *testing.T) {
 			key:  grant(t, false, []string{"issues:read", "catalog:read"}, false, []string{"TRAX"}),
 			want: grant(t, false, []string{"issues:read"}, false, []string{"TRAX"}),
 		},
-		{name: "nothing", key: domain.Grant{}, want: grant(t, false, nil, false, nil)},
+		{name: "nothing", key: domain.Grant{}, want: domain.Grant{}},
 	}
 
 	for _, tt := range tests {
@@ -159,7 +166,7 @@ func TestGrant_String(t *testing.T) {
 
 	tests := map[string]domain.Grant{
 		"* @ *":                          domain.FullGrant(),
-		"- @ -":                          {},
+		"- @ - storages: -":              {},
 		"issues:read issues:write @ OPS": grant(t, false, []string{"issues:write"}, false, []string{"ops"}),
 	}
 

@@ -54,6 +54,8 @@ func (r *ProjectMemberRepository) List(_ context.Context, project domain.Project
 }
 
 // Put creates or replaces a membership, keeping the original CreatedAt.
+//
+//nolint:dupl // StorageMemberRepository.Put is the same for storages
 func (r *ProjectMemberRepository) Put(_ context.Context, m domain.ProjectMember) error {
 	r.s.mu.Lock()
 	defer r.s.mu.Unlock()

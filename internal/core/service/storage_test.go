@@ -13,7 +13,7 @@ import (
 	"nilswitt.dev/issuetrax/internal/core/service"
 )
 
-func (f *fixture) addStorage(t *testing.T, parent *domain.StorageListItem, name string) domain.StorageListItem {
+func (f *fixture) addStorage(t *testing.T, parent *port.StorageView, name string) port.StorageView {
 	t.Helper()
 
 	in := port.CreateStorageInput{Name: name}
@@ -21,7 +21,7 @@ func (f *fixture) addStorage(t *testing.T, parent *domain.StorageListItem, name 
 		in.ParentID = &parent.ID
 	}
 
-	s, err := f.storages.Create(t.Context(), testActor, in)
+	s, err := f.storages.Create(t.Context(), f.tester(t), domain.FullGrant(), in)
 	if err != nil {
 		t.Fatalf("create storage %s: %v", name, err)
 	}
@@ -29,7 +29,7 @@ func (f *fixture) addStorage(t *testing.T, parent *domain.StorageListItem, name 
 	return s
 }
 
-func moveTo(parent *domain.StorageListItem) *domain.StorageParentChange {
+func moveTo(parent *port.StorageView) *domain.StorageParentChange {
 	if parent == nil {
 		return &domain.StorageParentChange{}
 	}
@@ -44,7 +44,7 @@ func TestStorageService_Create(t *testing.T) {
 	root := f.addStorage(t, nil, "Warehouse")
 	f.changes.take()
 
-	shelf, err := f.storages.Create(t.Context(), testActor, port.CreateStorageInput{Name: " Shelf ", ParentID: &root.ID})
+	shelf, err := f.storages.Create(t.Context(), f.tester(t), domain.FullGrant(), port.CreateStorageInput{Name: " Shelf ", ParentID: &root.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestStorageService_Create(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := f.storages.Create(t.Context(), testActor, tt.in)
+			_, err := f.storages.Create(t.Context(), f.tester(t), domain.FullGrant(), tt.in)
 			if tt.wantField != "" {
 				wantField(t, err, tt.wantField, map[string]string{"name": domain.FieldRequired, "parentId": domain.FieldInvalid}[tt.wantField])
 				return
@@ -105,15 +105,15 @@ func TestStorageService_GetAndList(t *testing.T) {
 	a := f.addStorage(t, nil, "A")
 	f.addStorage(t, &b, "child")
 
-	got, err := f.storages.Get(t.Context(), b.ID)
+	got, err := f.storages.Get(t.Context(), domain.FullGrant(), b.ID)
 	if err != nil || got.ChildCount != 1 || got.Name != "b" {
 		t.Fatalf("Get() = %+v, %v", got, err)
 	}
 
-	_, err = f.storages.Get(t.Context(), domain.StorageID(uuid.New()))
+	_, err = f.storages.Get(t.Context(), domain.FullGrant(), domain.StorageID(uuid.New()))
 	wantCode(t, err, domain.CodeStorageNotFound)
 
-	roots, err := f.storages.List(t.Context(), nil, firstPage(t, 0))
+	roots, err := f.storages.List(t.Context(), domain.FullGrant(), nil, firstPage(t, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,13 +122,13 @@ func TestStorageService_GetAndList(t *testing.T) {
 		t.Fatalf("roots = %+v", roots)
 	}
 
-	children, err := f.storages.List(t.Context(), &b.ID, firstPage(t, 0))
+	children, err := f.storages.List(t.Context(), domain.FullGrant(), &b.ID, firstPage(t, 0))
 	if err != nil || len(children.Items) != 1 || children.Items[0].Name != "child" {
 		t.Fatalf("children = %+v, %v", children, err)
 	}
 
 	missing := domain.StorageID(uuid.New())
-	_, err = f.storages.List(t.Context(), &missing, firstPage(t, 0))
+	_, err = f.storages.List(t.Context(), domain.FullGrant(), &missing, firstPage(t, 0))
 	wantCode(t, err, domain.CodeStorageNotFound)
 }
 
@@ -142,7 +142,7 @@ func TestStorageService_UpdateRenamesAndMoves(t *testing.T) {
 	f.addStorage(t, &box, "Inner")
 	f.changes.take()
 
-	got, err := f.storages.Update(t.Context(), testActor, box.ID, port.UpdateStorageInput{Name: new("Crate"), Parent: moveTo(&b)})
+	got, err := f.storages.Update(t.Context(), testPerson, domain.FullGrant(), box.ID, port.UpdateStorageInput{Name: new("Crate"), Parent: moveTo(&b)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestStorageService_UpdateRenamesAndMoves(t *testing.T) {
 	wantChange(t, e, "name", "Box", "Crate")
 	wantChange(t, e, "parent", a.ID.String(), b.ID.String())
 
-	got, err = f.storages.Update(t.Context(), testActor, box.ID, port.UpdateStorageInput{Parent: moveTo(nil)})
+	got, err = f.storages.Update(t.Context(), testPerson, domain.FullGrant(), box.ID, port.UpdateStorageInput{Parent: moveTo(nil)})
 	if err != nil || got.ParentID != nil {
 		t.Fatalf("move to root = %+v, %v", got, err)
 	}
@@ -179,7 +179,7 @@ func TestStorageService_UpdateWithoutChange(t *testing.T) {
 	box := f.addStorage(t, &a, "Box")
 	f.changes.take()
 
-	got, err := f.storages.Update(t.Context(), testActor, box.ID, port.UpdateStorageInput{Name: new("Box"), Parent: moveTo(&a)})
+	got, err := f.storages.Update(t.Context(), testPerson, domain.FullGrant(), box.ID, port.UpdateStorageInput{Name: new("Box"), Parent: moveTo(&a)})
 	if err != nil || !got.UpdatedAt.Equal(testNow) {
 		t.Fatalf("Update() = %+v, %v", got, err)
 	}
@@ -197,7 +197,7 @@ func TestStorageService_UpdateRejects(t *testing.T) {
 	missing := domain.StorageID(uuid.New())
 
 	// Each case gets its own tree Root > Mid > Leaf, plus Root > Taken.
-	type tree struct{ root, mid, leaf domain.StorageListItem }
+	type tree struct{ root, mid, leaf port.StorageView }
 
 	tests := []struct {
 		name string
@@ -269,7 +269,7 @@ func TestStorageService_UpdateRejects(t *testing.T) {
 			f.addStorage(t, &tr.root, "Taken")
 
 			id, in := tt.in(tr)
-			_, err := f.storages.Update(t.Context(), testActor, id, in)
+			_, err := f.storages.Update(t.Context(), testPerson, domain.FullGrant(), id, in)
 
 			switch tt.want {
 			case "field:parentId":
@@ -280,7 +280,7 @@ func TestStorageService_UpdateRejects(t *testing.T) {
 				wantCode(t, err, tt.want)
 			}
 
-			got, err := f.storages.Get(t.Context(), tr.root.ID)
+			got, err := f.storages.Get(t.Context(), domain.FullGrant(), tr.root.ID)
 			if err != nil || got.ParentID != nil || got.ChildCount != 2 {
 				t.Fatalf("root after rejected update = %+v, %v", got, err)
 			}
@@ -298,13 +298,13 @@ func TestStorageService_UpdateRollsBackOnAuditFailure(t *testing.T) {
 	repos.Audit = failingAudit{repos.Audit}
 
 	name := "B"
-	_, err := service.NewStorageService(repos).Update(t.Context(), testActor, a.ID, port.UpdateStorageInput{Name: &name})
+	_, err := service.NewStorageService(repos).Update(t.Context(), testPerson, domain.FullGrant(), a.ID, port.UpdateStorageInput{Name: &name})
 
 	if !errors.Is(err, errAuditFailed) {
 		t.Fatalf("error = %v, want %v", err, errAuditFailed)
 	}
 
-	got, err := f.storages.Get(t.Context(), a.ID)
+	got, err := f.storages.Get(t.Context(), domain.FullGrant(), a.ID)
 	if err != nil || got.Name != "A" {
 		t.Fatalf("after rollback = %+v, %v", got, err)
 	}

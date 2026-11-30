@@ -14,28 +14,44 @@ import (
 )
 
 const countStorageChildren = `-- name: CountStorageChildren :one
-SELECT count(*) FROM storages
-WHERE parent_id IS NOT DISTINCT FROM $1::uuid
+WITH RECURSIVE reach (id) AS (
+    SELECT s.id FROM storages s WHERE NOT $1::boolean AND s.id = ANY ($3::uuid[])
+    UNION
+    SELECT s.id FROM storages s JOIN reach r ON s.parent_id = r.id
+)
+SELECT count(*) FROM storages s
+WHERE ($1::boolean OR s.id IN (SELECT id FROM reach))
+  AND (s.parent_id IS NOT DISTINCT FROM $2::uuid
+       OR ($2::uuid IS NULL AND NOT $1::boolean
+           AND s.parent_id NOT IN (SELECT id FROM reach)))
 `
 
-func (q *Queries) CountStorageChildren(ctx context.Context, parentID pgtype.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countStorageChildren, parentID)
+type CountStorageChildrenParams struct {
+	AllStorages bool
+	ParentID    pgtype.UUID
+	StorageIds  []uuid.UUID
+}
+
+// Counts what ListStorageChildren lists across all pages.
+func (q *Queries) CountStorageChildren(ctx context.Context, arg CountStorageChildrenParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countStorageChildren, arg.AllStorages, arg.ParentID, arg.StorageIds)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
 const createStorage = `-- name: CreateStorage :exec
-INSERT INTO storages (id, parent_id, name, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO storages (id, parent_id, name, default_role, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type CreateStorageParams struct {
-	ID        uuid.UUID
-	ParentID  pgtype.UUID
-	Name      string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID          uuid.UUID
+	ParentID    pgtype.UUID
+	Name        string
+	DefaultRole string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 func (q *Queries) CreateStorage(ctx context.Context, arg CreateStorageParams) error {
@@ -43,6 +59,7 @@ func (q *Queries) CreateStorage(ctx context.Context, arg CreateStorageParams) er
 		arg.ID,
 		arg.ParentID,
 		arg.Name,
+		arg.DefaultRole,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -50,7 +67,7 @@ func (q *Queries) CreateStorage(ctx context.Context, arg CreateStorageParams) er
 }
 
 const getStorage = `-- name: GetStorage :one
-SELECT s.id, s.parent_id, s.name, s.created_at, s.updated_at,
+SELECT s.id, s.parent_id, s.name, s.default_role, s.created_at, s.updated_at,
        (SELECT count(*) FROM storages c WHERE c.parent_id = s.id)::bigint AS child_count,
        (SELECT count(*) FROM storage_items i WHERE i.storage_id = s.id AND i.deleted_at IS NULL)::bigint AS item_count
 FROM storages s
@@ -58,13 +75,14 @@ WHERE s.id = $1
 `
 
 type GetStorageRow struct {
-	ID         uuid.UUID
-	ParentID   pgtype.UUID
-	Name       string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	ChildCount int64
-	ItemCount  int64
+	ID          uuid.UUID
+	ParentID    pgtype.UUID
+	Name        string
+	DefaultRole string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	ChildCount  int64
+	ItemCount   int64
 }
 
 func (q *Queries) GetStorage(ctx context.Context, id uuid.UUID) (GetStorageRow, error) {
@@ -74,6 +92,7 @@ func (q *Queries) GetStorage(ctx context.Context, id uuid.UUID) (GetStorageRow, 
 		&i.ID,
 		&i.ParentID,
 		&i.Name,
+		&i.DefaultRole,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ChildCount,
@@ -82,42 +101,100 @@ func (q *Queries) GetStorage(ctx context.Context, id uuid.UUID) (GetStorageRow, 
 	return i, err
 }
 
+const getStoragePaths = `-- name: GetStoragePaths :many
+WITH RECURSIVE up (storage_id, ancestor_id, depth) AS (
+    SELECT s.id, s.id, 0 FROM storages s WHERE s.id = ANY ($1::uuid[])
+    UNION ALL
+    SELECT u.storage_id, s.parent_id, u.depth + 1
+    FROM up u JOIN storages s ON s.id = u.ancestor_id
+    WHERE s.parent_id IS NOT NULL AND u.depth < 1000
+)
+SELECT storage_id::uuid AS storage_id, ancestor_id::uuid AS ancestor_id, depth::integer AS depth
+FROM up
+ORDER BY storage_id, depth DESC
+`
+
+type GetStoragePathsRow struct {
+	StorageID  uuid.UUID
+	AncestorID uuid.UUID
+	Depth      int32
+}
+
+// Each storage among @ids with all its ancestors, one row per (storage,
+// ancestor) with the ancestor's distance above it (0 for the storage
+// itself), farthest first. The depth limit stops on a (prevented) cycle.
+func (q *Queries) GetStoragePaths(ctx context.Context, ids []uuid.UUID) ([]GetStoragePathsRow, error) {
+	rows, err := q.db.Query(ctx, getStoragePaths, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetStoragePathsRow{}
+	for rows.Next() {
+		var i GetStoragePathsRow
+		if err := rows.Scan(&i.StorageID, &i.AncestorID, &i.Depth); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStorageChildren = `-- name: ListStorageChildren :many
-SELECT s.id, s.parent_id, s.name, s.created_at, s.updated_at,
+WITH RECURSIVE reach (id) AS (
+    SELECT s.id FROM storages s WHERE NOT $1::boolean AND s.id = ANY ($7::uuid[])
+    UNION
+    SELECT s.id FROM storages s JOIN reach r ON s.parent_id = r.id
+)
+SELECT s.id, s.parent_id, s.name, s.default_role, s.created_at, s.updated_at,
        (SELECT count(*) FROM storages c WHERE c.parent_id = s.id)::bigint AS child_count,
        (SELECT count(*) FROM storage_items i WHERE i.storage_id = s.id AND i.deleted_at IS NULL)::bigint AS item_count
 FROM storages s
-WHERE s.parent_id IS NOT DISTINCT FROM $1::uuid
-  AND (NOT $2::boolean OR (lower(s.name), s.id) > ($3::text, $4::uuid))
+WHERE ($1::boolean OR s.id IN (SELECT id FROM reach))
+  AND (s.parent_id IS NOT DISTINCT FROM $2::uuid
+       OR ($2::uuid IS NULL AND NOT $1::boolean
+           AND s.parent_id NOT IN (SELECT id FROM reach)))
+  AND (NOT $3::boolean OR (lower(s.name), s.id) > ($4::text, $5::uuid))
 ORDER BY lower(s.name), s.id
-LIMIT $5
+LIMIT $6
 `
 
 type ListStorageChildrenParams struct {
-	ParentID   pgtype.UUID
-	HasCursor  bool
-	CursorName string
-	CursorID   uuid.UUID
-	RowLimit   int32
+	AllStorages bool
+	ParentID    pgtype.UUID
+	HasCursor   bool
+	CursorName  string
+	CursorID    uuid.UUID
+	RowLimit    int32
+	StorageIds  []uuid.UUID
 }
 
 type ListStorageChildrenRow struct {
-	ID         uuid.UUID
-	ParentID   pgtype.UUID
-	Name       string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	ChildCount int64
-	ItemCount  int64
+	ID          uuid.UUID
+	ParentID    pgtype.UUID
+	Name        string
+	DefaultRole string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	ChildCount  int64
+	ItemCount   int64
 }
 
+// One page of the children of @parent_id within reach (every storage with
+// @all_storages, else the subtrees of @storage_ids). A NULL parent lists the
+// topmost storages within reach: those whose parent is not within reach.
 func (q *Queries) ListStorageChildren(ctx context.Context, arg ListStorageChildrenParams) ([]ListStorageChildrenRow, error) {
 	rows, err := q.db.Query(ctx, listStorageChildren,
+		arg.AllStorages,
 		arg.ParentID,
 		arg.HasCursor,
 		arg.CursorName,
 		arg.CursorID,
 		arg.RowLimit,
+		arg.StorageIds,
 	)
 	if err != nil {
 		return nil, err
@@ -130,6 +207,7 @@ func (q *Queries) ListStorageChildren(ctx context.Context, arg ListStorageChildr
 			&i.ID,
 			&i.ParentID,
 			&i.Name,
+			&i.DefaultRole,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ChildCount,
@@ -180,21 +258,23 @@ func (q *Queries) StorageIsDescendant(ctx context.Context, arg StorageIsDescenda
 
 const updateStorage = `-- name: UpdateStorage :execrows
 UPDATE storages
-SET parent_id = $1, name = $2, updated_at = $3
-WHERE id = $4
+SET parent_id = $1, name = $2, default_role = $3, updated_at = $4
+WHERE id = $5
 `
 
 type UpdateStorageParams struct {
-	ParentID  pgtype.UUID
-	Name      string
-	UpdatedAt time.Time
-	ID        uuid.UUID
+	ParentID    pgtype.UUID
+	Name        string
+	DefaultRole string
+	UpdatedAt   time.Time
+	ID          uuid.UUID
 }
 
 func (q *Queries) UpdateStorage(ctx context.Context, arg UpdateStorageParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateStorage,
 		arg.ParentID,
 		arg.Name,
+		arg.DefaultRole,
 		arg.UpdatedAt,
 		arg.ID,
 	)

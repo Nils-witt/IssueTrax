@@ -108,7 +108,7 @@ func (s *BotService) SetGrant(
 			return err
 		}
 
-		if err := s.checkProjects(ctx, grant); err != nil {
+		if err := s.checkGrantRefs(ctx, grant); err != nil {
 			return err
 		}
 
@@ -168,7 +168,7 @@ func (s *BotService) CreateKey(
 		return domain.APIKey{}, "", err
 	}
 
-	if err := s.checkProjects(ctx, grant); err != nil {
+	if err := s.checkGrantRefs(ctx, grant); err != nil {
 		return domain.APIKey{}, "", err
 	}
 
@@ -280,16 +280,30 @@ func (s *BotService) accountWithGrant(ctx context.Context, id domain.UserID) (do
 	return user, grants[id], nil
 }
 
-// checkProjects reports projects named by grant that do not exist as
-// "projects.<i>": FieldUnknown.
-func (s *BotService) checkProjects(ctx context.Context, grant domain.Grant) error {
-	if grant.AllProjects {
-		return nil
-	}
-
+// checkGrantRefs reports projects and storages named by grant that do not
+// exist as "projects.<i>" and "storages.<i>": FieldUnknown.
+func (s *BotService) checkGrantRefs(ctx context.Context, grant domain.Grant) error {
 	fields := map[string]string{}
 
-	for i, key := range grant.Projects {
+	if !grant.AllStorages && len(grant.Storages) > 0 {
+		paths, err := s.repos.Storages.Paths(ctx, grant.Storages)
+		if err != nil {
+			return fmt.Errorf("get granted storages: %w", err)
+		}
+
+		for i, id := range grant.Storages {
+			if _, ok := paths[id]; !ok {
+				fields["storages."+strconv.Itoa(i)] = domain.FieldUnknown
+			}
+		}
+	}
+
+	projects := grant.Projects
+	if grant.AllProjects {
+		projects = nil
+	}
+
+	for i, key := range projects {
 		_, err := s.repos.Projects.GetByKey(ctx, key)
 
 		switch {

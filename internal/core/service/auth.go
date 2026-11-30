@@ -155,7 +155,8 @@ func (s *AuthService) upsertUser(ctx context.Context, ident domain.Identity) (do
 }
 
 // Authenticate resolves a session token to its user and what they may do:
-// everything for admins, otherwise what their project roles allow.
+// everything for admins, otherwise what their project and storage roles
+// allow.
 func (s *AuthService) Authenticate(ctx context.Context, token string) (domain.User, domain.Grant, error) {
 	if token == "" {
 		return domain.User{}, domain.Grant{}, domain.ErrNoSession
@@ -188,7 +189,12 @@ func (s *AuthService) Authenticate(ctx context.Context, token string) (domain.Us
 		return domain.User{}, domain.Grant{}, fmt.Errorf("get project roles: %w", err)
 	}
 
-	return user, domain.PersonGrant(roles), nil
+	storageRoles, err := s.repos.StorageMembers.DirectRoles(ctx, user.ID)
+	if err != nil {
+		return domain.User{}, domain.Grant{}, fmt.Errorf("get storage roles: %w", err)
+	}
+
+	return user, domain.PersonGrant(roles, storageRoles), nil
 }
 
 // AuthenticateAPIKey resolves an API key token to its service account and

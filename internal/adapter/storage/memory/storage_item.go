@@ -99,13 +99,13 @@ func (r *StorageItemRepository) ListInStorage(
 	return pageItems(items, page)
 }
 
-// Search returns one page of the items across all storages that match
-// filter, ordered by lower(name), then ID.
+// Search returns one page of the items across all storages within access
+// that match filter, ordered by lower(name), then ID.
 func (r *StorageItemRepository) Search(
-	_ context.Context, filter port.StorageItemFilter, page domain.PageRequest,
+	_ context.Context, access domain.StorageAccess, filter port.StorageItemFilter, page domain.PageRequest,
 ) (domain.Page[domain.StorageItem], error) {
 	r.s.mu.RLock()
-	items := r.matching(filter, func(domain.StorageItem) bool { return true })
+	items := r.matching(filter, func(item domain.StorageItem) bool { return access.Reaches(r.s.path(item.StorageID)) })
 	r.s.mu.RUnlock()
 
 	return pageItems(items, page)

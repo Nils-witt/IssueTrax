@@ -156,7 +156,7 @@ func TestStorageItemService_HardwareRefs(t *testing.T) {
 	create := func(modules []domain.ModuleParams) error {
 		t.Helper()
 
-		_, err := f.items.Create(t.Context(), testActor, port.CreateStorageItemInput{
+		_, err := f.items.Create(t.Context(), testActor, domain.FullGrant(), port.CreateStorageItemInput{
 			AssetTag: "T-" + uuid.NewString()[:8], Name: "x", StorageID: shelf.ID, TypeID: sw.ID, Usable: new(true), Modules: modules,
 		})
 
@@ -187,7 +187,7 @@ func TestStorageItemService_DeletedHardwareRefs(t *testing.T) {
 	create := func(modules []domain.ModuleParams) error {
 		t.Helper()
 
-		_, err := f.items.Create(t.Context(), testActor, port.CreateStorageItemInput{
+		_, err := f.items.Create(t.Context(), testActor, domain.FullGrant(), port.CreateStorageItemInput{
 			AssetTag: "T-" + uuid.NewString()[:8], Name: "x", StorageID: shelf.ID, TypeID: sw.ID, Usable: new(true), Modules: modules,
 		})
 
@@ -212,12 +212,12 @@ func TestStorageItemService_DeletedHardwareRefs(t *testing.T) {
 	modules[0].ID = &item.Modules[0].ID
 	modules[0].Hardware.SerialNumber = "SN-2"
 
-	updated, err := f.items.Update(t.Context(), testActor, item.ID, port.UpdateStorageItemInput{Name: new("Core 2"), Modules: &modules})
+	updated, err := f.items.Update(t.Context(), testActor, domain.FullGrant(), item.ID, port.UpdateStorageItemInput{Name: new("Core 2"), Modules: &modules})
 	if err != nil || updated.Model == nil || !updated.Model.IsDeleted() || !updated.Manufacturer.IsDeleted() {
 		t.Fatalf("Update() = %+v, %v", updated, err)
 	}
 
-	search, err := f.items.Search(t.Context(), port.StorageItemFilter{Query: "s24"}, firstPage(t, 0))
+	search, err := f.items.Search(t.Context(), domain.FullGrant(), port.StorageItemFilter{Query: "s24"}, firstPage(t, 0))
 	if err != nil || len(search.Items) != 1 || search.Items[0].ID != item.ID {
 		t.Fatalf("Search(s24) = %+v, %v", search, err)
 	}

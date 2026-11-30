@@ -36,7 +36,7 @@ func TestStorageItemService_SimCardItemRef(t *testing.T) {
 	create := func(modules []domain.ModuleParams) error {
 		t.Helper()
 
-		_, err := f.items.Create(t.Context(), testActor, port.CreateStorageItemInput{
+		_, err := f.items.Create(t.Context(), testActor, domain.FullGrant(), port.CreateStorageItemInput{
 			AssetTag: "T-" + uuid.NewString()[:8], Name: "x", StorageID: shelf.ID, TypeID: typ.ID, Usable: new(true), Modules: modules,
 		})
 
@@ -51,7 +51,7 @@ func TestStorageItemService_SimCardItemRef(t *testing.T) {
 	self := wwanWithSim(&router.ID)
 	self[0].ID = &router.Modules[0].ID
 
-	_, err := f.items.Update(t.Context(), testActor, router.ID, port.UpdateStorageItemInput{Modules: &self})
+	_, err := f.items.Update(t.Context(), testActor, domain.FullGrant(), router.ID, port.UpdateStorageItemInput{Modules: &self})
 	wantField(t, err, field, domain.FieldInvalid)
 }
 
@@ -71,11 +71,11 @@ func TestStorageItemService_DeletedSimCardItemRef(t *testing.T) {
 		in.Modules = wwanWithSim(&sim.ID)
 	})
 
-	if err := f.items.Delete(t.Context(), testActor, sim.ID); err != nil {
+	if err := f.items.Delete(t.Context(), testActor, domain.FullGrant(), sim.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	_, err := f.items.Create(t.Context(), testActor, port.CreateStorageItemInput{
+	_, err := f.items.Create(t.Context(), testActor, domain.FullGrant(), port.CreateStorageItemInput{
 		AssetTag: "T-2", Name: "x", StorageID: shelf.ID, TypeID: typ.ID, Usable: new(true), Modules: wwanWithSim(&sim.ID),
 	})
 	wantField(t, err, "modules[0].wwan.simCardItemId", domain.FieldInvalid)
@@ -84,7 +84,7 @@ func TestStorageItemService_DeletedSimCardItemRef(t *testing.T) {
 	modules[0].ID = &router.Modules[0].ID
 	modules[0].WWAN.APN = "iot"
 
-	updated, err := f.items.Update(t.Context(), testActor, router.ID, port.UpdateStorageItemInput{Modules: &modules})
+	updated, err := f.items.Update(t.Context(), testActor, domain.FullGrant(), router.ID, port.UpdateStorageItemInput{Modules: &modules})
 	if err != nil || updated.SimCardItem == nil || !updated.SimCardItem.IsDeleted() || updated.Modules[0].WWAN.APN != "iot" {
 		t.Fatalf("Update() = %+v, %v", updated, err)
 	}

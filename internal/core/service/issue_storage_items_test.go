@@ -46,7 +46,7 @@ func TestIssueService_StorageItemLinks(t *testing.T) {
 	wantChange(t, f.auditLog(t)[0], "storageItems", "", "Switch, drill")
 
 	// A linked item that is deleted later stays linked and may be kept.
-	if err := f.items.Delete(t.Context(), testActor, drill.ID); err != nil {
+	if err := f.items.Delete(t.Context(), testActor, domain.FullGrant(), drill.ID); err != nil {
 		t.Fatal(err)
 	}
 

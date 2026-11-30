@@ -119,6 +119,8 @@ type ApiKey struct {
 	Scopes      []string
 	AllProjects bool
 	Projects    []string
+	AllStorages bool
+	Storages    []uuid.UUID
 }
 
 type AssetTagCounter struct {
@@ -332,6 +334,8 @@ type ServiceAccountGrant struct {
 	Scopes      []string
 	AllProjects bool
 	Projects    []string
+	AllStorages bool
+	Storages    []uuid.UUID
 }
 
 type Session struct {
@@ -343,11 +347,12 @@ type Session struct {
 }
 
 type Storage struct {
-	ID        uuid.UUID
-	ParentID  pgtype.UUID
-	Name      string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID          uuid.UUID
+	ParentID    pgtype.UUID
+	Name        string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	DefaultRole string
 }
 
 type StorageItem struct {
@@ -374,6 +379,13 @@ type StorageItemModule struct {
 	ItemID    uuid.UUID
 	Module    string
 	IsPrimary bool
+}
+
+type StorageMember struct {
+	StorageID uuid.UUID
+	UserID    uuid.UUID
+	Role      string
+	CreatedAt time.Time
 }
 
 type Tag struct {

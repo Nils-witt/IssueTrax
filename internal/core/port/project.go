@@ -81,6 +81,8 @@ type ProjectRepository interface {
 // EffectiveRoles returns, for every project, the higher of its default role
 // and user's membership role, leaving out projects where that is
 // domain.ProjectRoleNone.
+//
+//nolint:dupl // StorageMemberRepository is the same for storages
 type ProjectMemberRepository interface {
 	Get(ctx context.Context, project domain.ProjectID, user domain.UserID) (domain.ProjectMember, error)
 	List(ctx context.Context, project domain.ProjectID) ([]domain.ProjectMember, error)

@@ -52,6 +52,9 @@ const (
 	CodeStorageNotFound  = "storage_not_found"
 	CodeStorageNameTaken = "storage_name_taken"
 	CodeStorageCycle     = "storage_cycle"
+	// CodeStorageMemberNotFound is used by repositories only; removing a
+	// non-member succeeds.
+	CodeStorageMemberNotFound = "storage_member_not_found"
 
 	CodeStorageItemNotFound   = "storage_item_not_found"
 	CodeStorageItemDeleted    = "storage_item_deleted"
@@ -83,6 +86,7 @@ const (
 	CodeAdminRequired           = "admin_required"
 	CodeInsufficientScope       = "insufficient_scope"
 	CodeProjectRoleRequired     = "project_role_required"
+	CodeStorageRoleRequired     = "storage_role_required"
 	CodePushDisabled            = "push_disabled"
 )
 
@@ -151,6 +155,8 @@ var (
 	ErrStorageNotFound  = &Error{kind: ErrNotFound, Code: CodeStorageNotFound, Message: "storage not found"}
 	ErrStorageNameTaken = &Error{kind: ErrConflict, Code: CodeStorageNameTaken, Message: "a storage with this name already exists here"}
 	ErrStorageCycle     = &Error{kind: ErrConflict, Code: CodeStorageCycle, Message: "a storage cannot be moved into its own subtree"}
+
+	ErrStorageMemberNotFound = &Error{kind: ErrNotFound, Code: CodeStorageMemberNotFound, Message: "storage member not found"}
 	// ErrStorageParentNotFound is a validation error: the requested parent
 	// storage does not exist.
 	ErrStorageParentNotFound = &Error{
@@ -223,6 +229,11 @@ var (
 	// allow an action (e.g. a viewer editing an issue).
 	ErrProjectRoleRequired = &Error{
 		kind: ErrForbidden, Code: CodeProjectRoleRequired, Message: "your role in this project does not allow this action",
+	}
+	// ErrStorageRoleRequired means a person's role in a storage does not
+	// allow an action (e.g. a viewer adding an item).
+	ErrStorageRoleRequired = &Error{
+		kind: ErrForbidden, Code: CodeStorageRoleRequired, Message: "your role in this storage does not allow this action",
 	}
 	ErrPushDisabled = &Error{kind: ErrConflict, Code: CodePushDisabled, Message: "push notifications are not configured on this server"}
 )

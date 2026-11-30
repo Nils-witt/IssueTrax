@@ -98,6 +98,7 @@ func wire(ctx context.Context, cfg config.Config, db *postgres.DB, logger *slog.
 		Tx:                db,
 		Projects:          postgres.NewProjectRepository(db),
 		ProjectMembers:    postgres.NewProjectMemberRepository(db),
+		StorageMembers:    postgres.NewStorageMemberRepository(db),
 		Issues:            postgres.NewIssueRepository(db),
 		Tags:              postgres.NewTagRepository(db),
 		Comments:          postgres.NewCommentRepository(db),

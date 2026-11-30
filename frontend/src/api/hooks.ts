@@ -1,6 +1,6 @@
 // TanStack Query hooks for every API resource.
 import { queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { query, request } from './client';
+import { ApiError, query, request } from './client';
 import type {
   ApiKey,
   Attachment,
@@ -62,6 +62,7 @@ export const keys = {
   /** Children of parent; null lists the roots. */
   storageChildren: (parent: string | null) => ['storages', 'children', parent ?? ''] as const,
   storage: (id: string) => ['storages', 'one', id] as const,
+  storageMembers: (id: string) => ['storages', 'members', id] as const,
   /** Prefix of every storage path, see useStoragePath. */
   storagePaths: ['storagePath'] as const,
   /** Prefix of every storage item query. */
@@ -456,14 +457,51 @@ export function useCreateStorage() {
   });
 }
 
+/** Invalidates what a storage change can affect: lists, paths, and roles in it and its items. */
+function invalidateStorages(qc: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: keys.storages }),
+    qc.invalidateQueries({ queryKey: keys.storagePaths }),
+    qc.invalidateQueries({ queryKey: keys.storageItems }),
+  ]);
+}
+
 export function useUpdateStorage() {
   const qc = useQueryClient();
 
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: UpdateStorageInput }) =>
       request<Storage>('PATCH', `/api/storages/${encodeURIComponent(id)}`, input),
-    // A move changes the paths through the storage too.
-    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: keys.storages }), qc.invalidateQueries({ queryKey: keys.storagePaths })]),
+    // A move changes the paths through the storage and the roles inherited in it.
+    onSuccess: () => invalidateStorages(qc),
+  });
+}
+
+/** People given a role on the storage itself (not those inherited from above). */
+export function useStorageMembers(id: string) {
+  return useQuery({
+    queryKey: keys.storageMembers(id),
+    queryFn: () => request<ProjectMember[]>('GET', `/api/storages/${encodeURIComponent(id)}/members`),
+  });
+}
+
+export function useSetStorageMember(id: string) {
+  const qc = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ userId, role }: { userId: string; role: ProjectRole }) =>
+      request<ProjectMember>('PUT', `/api/storages/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`, { role }),
+    onSuccess: () => invalidateStorages(qc),
+  });
+}
+
+export function useRemoveStorageMember(id: string) {
+  const qc = useQueryClient();
+
+  return useMutation({
+    mutationFn: (userId: string) =>
+      request<null>('DELETE', `/api/storages/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`),
+    onSuccess: () => invalidateStorages(qc),
   });
 }
 
@@ -495,7 +533,18 @@ export function useStoragePath(target: StoragePathTarget | null) {
       // The depth bound only guards against a cycle in bad data.
       while (id && path.length < 100) {
         path.push(id);
-        id = (await qc.fetchQuery(storageOptions(id))).parentId;
+
+        try {
+          id = (await qc.fetchQuery(storageOptions(id))).parentId;
+        } catch (err) {
+          // Storages above the topmost one the user may see are not found:
+          // the path starts there.
+          if (path.length > 1 && err instanceof ApiError && err.status === 404) {
+            path.pop();
+            break;
+          }
+          throw err;
+        }
       }
 
       return path;

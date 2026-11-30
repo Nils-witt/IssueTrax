@@ -35,7 +35,9 @@ func (f *authFixture) grantBot(t *testing.T, actor, bot domain.User, grant domai
 func mustGrant(t *testing.T, allScopes bool, scopes []string, allProjects bool, projects []string) domain.Grant {
 	t.Helper()
 
-	g, err := domain.NewGrant(allScopes, scopes, allProjects, projects)
+	g, err := domain.NewGrant(domain.GrantParams{
+		AllScopes: allScopes, Scopes: scopes, AllProjects: allProjects, Projects: projects, AllStorages: true,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +248,7 @@ func TestBotService_SetGrant(t *testing.T) {
 		t.Fatalf("latest audit entry = %+v, want the grant", entries[0])
 	}
 
-	wantChange(t, entries[0], "grant", "- @ -", "issues:read issues:write @ TRAX")
+	wantChange(t, entries[0], "grant", "- @ - storages: -", "issues:read issues:write @ TRAX")
 }
 
 func TestBotService_CreateKey_GrantWithinAccount(t *testing.T) {

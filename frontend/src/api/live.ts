@@ -49,6 +49,9 @@ function applyChange(qc: QueryClient, ev: ChangeEvent): void {
       break;
     case 'storages':
       invalidate(keys.storages);
+      // Who may do what in a storage changes what its items allow and which paths are visible.
+      invalidate(keys.storageItems);
+      invalidate(keys.storagePaths);
       break;
     case 'storageItems':
       invalidate(keys.storageItems);

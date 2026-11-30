@@ -10,24 +10,25 @@ import (
 
 // checkModuleRefs checks the entries item's modules name where they differ
 // from before's (nil for a new item): the hardware manufacturer and model
-// and the WWAN SIM card item. modules are the request's modules, to name
-// the module in errors.
+// and the WWAN SIM card item (which grant must see). modules are the
+// request's modules, to name the module in errors.
 func checkModuleRefs(
-	ctx context.Context, repos Repositories, item domain.StorageItem, before *domain.StorageItem, modules []domain.ModuleParams,
+	ctx context.Context, repos Repositories, grant domain.Grant, item domain.StorageItem, before *domain.StorageItem,
+	modules []domain.ModuleParams,
 ) error {
 	if err := checkHardwareRefs(ctx, repos, item, before, hardwareField(modules)); err != nil {
 		return err
 	}
 
-	return checkSimCardRef(ctx, repos, item, before, wwanField(modules))
+	return checkSimCardRef(ctx, repos, grant, item, before, wwanField(modules))
 }
 
 // checkSimCardRef checks the SIM card item item's WWAN module names, when
 // it differs from before's (nil for a new item): it must be another live
-// item carrying a SIM card module. Failures are reported on
-// field.simCardItemId.
+// item carrying a SIM card module, kept in a storage grant reaches.
+// Failures are reported on field.simCardItemId.
 func checkSimCardRef(
-	ctx context.Context, repos Repositories, item domain.StorageItem, before *domain.StorageItem, field string,
+	ctx context.Context, repos Repositories, grant domain.Grant, item domain.StorageItem, before *domain.StorageItem, field string,
 ) error {
 	w := domain.WWANOf(item.Modules)
 	if w == nil || w.SimCardItemID == nil {
@@ -51,6 +52,15 @@ func checkSimCardRef(
 	}
 
 	if len(found) == 0 || found[0].IsDeleted() || !hasSimCard(found[0]) {
+		return invalid
+	}
+
+	roles, err := storageRoles(ctx, repos, grant, []domain.StorageID{found[0].StorageID})
+	if err != nil {
+		return err
+	}
+
+	if !roles[found[0].StorageID].ValidMemberRole() {
 		return invalid
 	}
 

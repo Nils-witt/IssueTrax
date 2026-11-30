@@ -58,6 +58,14 @@ info:
     cannot create projects (`insufficient_scope`). `/api/events` only sends
     changes the key may read.
 
+    Likewise a grant may be limited to some storages (`allStorages: false`,
+    `storages`: storage IDs). The storage scopes then reach only those
+    storages and everything below them: other storages and their items
+    answer `404` (`storage_not_found`, `storage_item_not_found`) and are
+    left out of lists and searches, which start at the granted storages.
+    Such a key cannot create root storages or move storages to the root
+    (`403` `storage_role_required`).
+
     **Project roles.** Each person has a role in every project: `none`
     (cannot see it), `viewer` (reads issues, tags, comments and
     attachments), `editor` (also creates and changes issues, comments and
@@ -73,6 +81,26 @@ info:
     `role`. Only people change roles: keys get `session_required`, even with
     `projects:write`. Service accounts cannot be members; their grants
     decide what they may do.
+
+    **Storage roles.** Storages use the same roles, inherited down the
+    storage tree: a person's role in a storage is the highest role given to
+    them on it or any storage above it, by a `defaultRole` (`none`,
+    `viewer` or `editor`; `editor` for new root storages, `none`, i.e.
+    inherit only, for new child storages) or a membership
+    (`/api/storages/{id}/members`). A child storage can therefore widen
+    access but never narrow it. `viewer` reads the storage, its subtree and
+    the items kept there; `editor` also creates child storages and creates,
+    changes, moves and deletes items; `maintainer` also renames and moves
+    the storage, changes its `defaultRole` and manages its members. Moving
+    needs `maintainer` on the storage and `editor` on the new parent.
+    Whoever creates a root storage, or moves one to the root, becomes its
+    maintainer; admins are maintainers everywhere. Storages and items the
+    caller cannot see answer `404` and are left out of lists and searches;
+    `GET /api/storages` without `parent` lists the topmost storages the
+    caller sees. An action the role does not allow answers `403` with code
+    `storage_role_required`. Storage and storage item responses carry the
+    caller's `role`. For API keys, `storage:write` acts as `maintainer` and
+    `storage:read` as `viewer` within the storages their grant reaches.
 
     **Admins and the audit log.** People whose identity provider `groups`
     claim contained the group configured as `ISSUETRAX_OIDC_ADMIN_GROUP` at
@@ -914,9 +942,10 @@ paths:
       tags: [storages]
       summary: List storages under one parent
       description: |
-        The direct children of `parent`, or the root storages when `parent`
-        is absent, ordered by name (A→Z, ignoring case). Each item carries
-        its `childCount`, so trees can load lazily.
+        The direct children of `parent`, or the topmost storages the caller
+        sees when `parent` is absent (the roots, unless the caller only sees
+        some subtrees), ordered by name (A→Z, ignoring case). Each item
+        carries its `childCount`, so trees can load lazily.
       parameters:
         - name: parent
           in: query
@@ -936,7 +965,12 @@ paths:
     post:
       tags: [storages]
       summary: Create a storage
-      description: An unknown `parentId` yields `422` with field code `invalid` on `parentId`.
+      description: >-
+        Needs `editor` on the parent; root storages need a person or a key
+        reaching every storage (else `403` `storage_role_required`). A person
+        who creates a root storage becomes its maintainer. An unknown (or
+        invisible) `parentId` yields `422` with field code `invalid` on
+        `parentId`.
       requestBody:
         required: true
         content:
@@ -950,7 +984,7 @@ paths:
               schema: { $ref: "#/components/schemas/Storage" }
         "400": { $ref: "#/components/responses/InvalidJSON" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
-        "403": { $ref: "#/components/responses/CrossOrigin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "409":
           description: "`storage_name_taken`: a sibling already has the name."
           content:
@@ -977,10 +1011,12 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
       tags: [storages]
-      summary: Rename or move a storage
+      summary: Rename or move a storage, or change its default role
       description: |
         Partial update; absent fields stay unchanged. `parentId` moves the
-        storage (`null` makes it a root). Storages cannot be deleted.
+        storage (`null` makes it a root). Storages cannot be deleted. Needs
+        `maintainer` on the storage and, when moving, `editor` on the new
+        parent. Only people may change `defaultRole` (`session_required`).
       requestBody:
         required: true
         content:
@@ -994,7 +1030,7 @@ paths:
               schema: { $ref: "#/components/schemas/Storage" }
         "400": { $ref: "#/components/responses/InvalidJSON" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
-        "403": { $ref: "#/components/responses/CrossOrigin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: "`storage_name_taken` (a sibling has the name) or `storage_cycle` (the new parent lies in the storage's own subtree)."
@@ -1418,6 +1454,76 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+
+  /api/storages/{id}/members:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [storages]
+      summary: List the storage's members
+      description: >-
+        People given a role on this storage itself, ordered by display name.
+        Roles inherited from storages above it are not listed. Readable by
+        everyone who can see the storage.
+      responses:
+        "200":
+          description: Members.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ProjectMember" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/storages/{id}/members/{userId}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: userId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [storages]
+      summary: Set a person's role in the storage
+      description: >-
+        Adds the person as a member or changes their role; it applies to the
+        storage and everything below it. Needs the maintainer role
+        (`storage:write`) and a signed-in person. Service accounts cannot be
+        members (`422`, field `userId`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetProjectMember" }
+      responses:
+        "200":
+          description: The membership.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectMember" }
+        "400": { $ref: "#/components/responses/InvalidJSON" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Validation" }
+    delete:
+      tags: [storages]
+      summary: Remove a member
+      description: >-
+        Default and inherited roles still apply. Removing someone who is not
+        a member succeeds. Needs the maintainer role and a signed-in person.
+      responses:
+        "204": { description: Removed (or was not a member). }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /api/storages/{id}/storage-items:
     parameters:
@@ -1872,7 +1978,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Forbidden:
-      description: "`not_comment_author` (the comment belongs to someone else), `not_attachment_uploader` (someone else uploaded the attachment), `insufficient_scope` (the API key lacks a scope), `project_role_required` (the person's project role does not allow it), `session_required` (only people may change project roles) or `cross_origin_rejected`."
+      description: "`not_comment_author` (the comment belongs to someone else), `not_attachment_uploader` (someone else uploaded the attachment), `insufficient_scope` (the API key lacks a scope), `project_role_required` (the person's project role does not allow it), `storage_role_required` (the caller's storage role does not allow it), `session_required` (only people may change project or storage roles) or `cross_origin_rejected`."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -1995,6 +2101,7 @@ components:
         - attachment.delete
         - storage.create
         - storage.update
+        - storage.member
         - storage_item.create
         - storage_item.update
         - storage_item.delete
@@ -2026,7 +2133,7 @@ components:
         issue was created or updated, possibly creating tags (reload it, the
         project's issue list and tags). `comments`: an issue's comments
         changed. `attachments`: a file was attached to or removed from an
-        issue. `storages`: a storage was created, renamed or moved (reload
+        issue. `storages`: a storage was created, renamed or moved, or who may do what in it changed (reload
         storages); `project` is empty because storages are global.
         `storageItems`: an item kept in a storage was created, changed,
         moved, deleted or restored (reload item lists, storages and item
@@ -2137,7 +2244,18 @@ components:
         scopes: { type: array, items: { $ref: "#/components/schemas/Scope" } }
         allProjects: { type: boolean, default: false, description: "The project scopes reach every project, including later ones." }
         projects: { type: array, items: { type: string }, description: Project keys the project scopes reach. }
-      example: { allScopes: false, scopes: [issues:read, issues:write], allProjects: false, projects: [TRAX] }
+        allStorages:
+          type: boolean
+          default: true
+          description: >-
+            The storage scopes reach every storage, including later ones.
+            Omitted in a request, it is true.
+        storages:
+          type: array
+          items: { type: string, format: uuid }
+          description: IDs of the storages whose subtrees the storage scopes reach, sorted.
+      example:
+        { allScopes: false, scopes: [issues:read, issues:write], allProjects: false, projects: [TRAX], allStorages: true, storages: [] }
 
     CreateServiceAccount:
       type: object
@@ -2404,13 +2522,21 @@ components:
 
     Storage:
       type: object
-      required: [id, parentId, name, childCount, itemCount, createdAt, updatedAt]
+      required: [id, parentId, name, childCount, itemCount, defaultRole, role, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         parentId: { type: [string, "null"], format: uuid, description: Null for a root storage. }
         name: { type: string, maxLength: 100, example: Shelf A }
         childCount: { type: integer, format: int64, description: Number of direct children. }
         itemCount: { type: integer, format: int64, description: Number of items (any kind, not deleted) kept directly in it. }
+        defaultRole:
+          type: string
+          enum: [none, viewer, editor]
+          description: Every signed-in person's role in the storage and below it; `none` on a child storage means it only inherits.
+        role:
+          type: string
+          enum: [viewer, editor, maintainer]
+          description: What the caller may do in the storage.
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
 
@@ -2421,6 +2547,10 @@ components:
       properties:
         name: { type: string, minLength: 1, maxLength: 100, description: Unique among siblings ignoring case. }
         parentId: { type: [string, "null"], format: uuid, description: Parent storage; absent or null for a root. }
+        defaultRole:
+          type: string
+          enum: [none, viewer, editor]
+          description: Defaults to `editor` for a root storage and `none` (inherit only) for a child.
 
     UpdateStorage:
       type: object
@@ -2428,6 +2558,7 @@ components:
       properties:
         name: { type: string, minLength: 1, maxLength: 100 }
         parentId: { type: [string, "null"], format: uuid, description: New parent; null moves the storage to the root. }
+        defaultRole: { type: string, enum: [none, viewer, editor], description: Only people may change it. }
 
     StoragePage:
       type: object
@@ -2801,6 +2932,7 @@ components:
         - createdAt
         - updatedAt
         - deletedAt
+        - role
       properties:
         id: { type: string, format: uuid }
         assetTag: { type: string, maxLength: 50, example: NET-00042 }
@@ -2825,6 +2957,10 @@ components:
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         deletedAt: { type: [string, "null"], format: date-time, description: Null unless the item is deleted. }
+        role:
+          type: string
+          enum: [viewer, editor, maintainer]
+          description: What the caller may do in the storage the item is kept in.
 
     CreateStorageItem:
       type: object

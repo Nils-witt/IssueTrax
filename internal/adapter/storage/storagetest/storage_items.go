@@ -299,7 +299,7 @@ func testStorageItemsListAndFilters(t *testing.T, newRepos NewRepositories) {
 		if tt.storage != nil {
 			page, err = r.StorageItems.ListInStorage(t.Context(), tt.storage.ID, tt.filter, firstPage(t, 0))
 		} else {
-			page, err = r.StorageItems.Search(t.Context(), tt.filter, firstPage(t, 0))
+			page, err = r.StorageItems.Search(t.Context(), domain.AllStorageAccess(), tt.filter, firstPage(t, 0))
 		}
 
 		must(t, err)
@@ -352,7 +352,7 @@ func testStorageItemsSearch(t *testing.T, newRepos NewRepositories) {
 		"drill":             {drill},
 		"nothing":           {},
 	} {
-		page, err := r.StorageItems.Search(t.Context(), port.StorageItemFilter{Query: query}, firstPage(t, 0))
+		page, err := r.StorageItems.Search(t.Context(), domain.AllStorageAccess(), port.StorageItemFilter{Query: query}, firstPage(t, 0))
 		must(t, err)
 
 		if got := itemNames(page.Items); !slices.Equal(got, want) {

@@ -64,10 +64,11 @@ func (r *StorageRepository) Get(_ context.Context, id domain.StorageID) (domain.
 	return r.item(st), nil
 }
 
-// ListChildren returns one page of parent's children ordered by
-// lower(name), then ID.
+// ListChildren returns one page of parent's children within access (for a
+// nil parent the topmost storages within access) ordered by lower(name),
+// then ID.
 func (r *StorageRepository) ListChildren(
-	_ context.Context, parent *domain.StorageID, page domain.PageRequest,
+	_ context.Context, parent *domain.StorageID, access domain.StorageAccess, page domain.PageRequest,
 ) (domain.Page[domain.StorageListItem], error) {
 	cursor, hasCursor, err := domain.DecodeCursor[domain.StorageCursor](page.Cursor)
 	if err != nil {
@@ -78,8 +79,13 @@ func (r *StorageRepository) ListChildren(
 
 	var all []domain.StorageListItem
 
+	reach := func(id domain.StorageID) bool { return access.Reaches(r.s.path(id)) }
+
 	for _, st := range r.s.data.storages {
-		if sameParentID(st.ParentID, parent) {
+		switch {
+		case !reach(st.ID):
+		case parent != nil && sameParentID(st.ParentID, parent),
+			parent == nil && (st.ParentID == nil || !reach(*st.ParentID)):
 			all = append(all, r.item(st))
 		}
 	}
@@ -112,6 +118,47 @@ func (r *StorageRepository) ListChildren(
 	}
 
 	return result, nil
+}
+
+// Paths returns the path from the root of each known storage among ids.
+func (r *StorageRepository) Paths(_ context.Context, ids []domain.StorageID) (map[domain.StorageID][]domain.StorageID, error) {
+	r.s.mu.RLock()
+	defer r.s.mu.RUnlock()
+
+	paths := make(map[domain.StorageID][]domain.StorageID, len(ids))
+
+	for _, id := range ids {
+		if path := r.s.path(id); path != nil {
+			paths[id] = path
+		}
+	}
+
+	return paths, nil
+}
+
+// path returns id's ancestors from the root down followed by id, or nil for
+// an unknown storage. Callers hold s.mu.
+func (s *Store) path(id domain.StorageID) []domain.StorageID {
+	st, ok := s.data.storages[id]
+	if !ok {
+		return nil
+	}
+
+	path := []domain.StorageID{id}
+	seen := map[domain.StorageID]bool{id: true}
+
+	for st.ParentID != nil && !seen[*st.ParentID] {
+		seen[*st.ParentID] = true
+		path = append(path, *st.ParentID)
+
+		if st, ok = s.data.storages[*st.ParentID]; !ok {
+			break
+		}
+	}
+
+	slices.Reverse(path)
+
+	return path
 }
 
 // IsDescendant walks candidate's ancestors looking for ancestor.

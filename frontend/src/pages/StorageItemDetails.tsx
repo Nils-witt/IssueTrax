@@ -32,6 +32,7 @@ import { Loading } from '../components/Loading';
 import { StatusBadge } from '../components/StatusBadge';
 import { isWideValue } from '../lib/attributes';
 import { storageItemLabel } from '../lib/format';
+import { roleAtLeast } from '../lib/projectRole';
 import { AttributesEditor, GeneralEditor, LifecycleEditor, ModuleEditor } from './StorageItemEditors';
 
 type T = ReturnType<typeof useTranslation>['t'];
@@ -71,7 +72,8 @@ export function StorageItemDetails({ id, onMove, onSelectStorage }: DetailsProps
   if (query.isError) return <ErrorMessage error={query.error} />;
 
   const item = query.data;
-  const editable = !item.deletedAt;
+  const canEdit = roleAtLeast(item.role, 'editor');
+  const editable = canEdit && !item.deletedAt;
   const isEditing = (section: string) => editable && editing.has(section);
   const toggle = (section: string, on: boolean) =>
     setEditing((prev) => {
@@ -116,7 +118,7 @@ export function StorageItemDetails({ id, onMove, onSelectStorage }: DetailsProps
             </Stack>
           </Box>
           <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
-            {item.deletedAt ? (
+            {!canEdit ? null : item.deletedAt ? (
               <Button size="small" variant="outlined" startIcon={<RestoreIcon />} loading={restore.isPending} onClick={() => restore.mutate(item.id)}>
                 {t('storageItems.restore')}
               </Button>
@@ -315,7 +317,9 @@ function StorageLink({ id, onSelect }: { id: string; onSelect: (id: string) => v
 
 /** A module's heading: its kind, plus the interface name for network interfaces. */
 function moduleTitle(t: T, m: Module): string {
-  return m.networkInterface?.name ? `${t(`modules.kinds.${m.kind}`)} · ${m.networkInterface.name}` : t(`modules.kinds.${m.kind}`);
+  const kind = t(`modules.kinds.${m.kind}` as 'modules.kinds.hardware');
+
+  return m.networkInterface?.name ? `${kind} · ${m.networkInterface.name}` : kind;
 }
 
 function ModuleView({ module: m, action }: { module: Module; action?: ReactNode }) {

@@ -27,13 +27,13 @@ func NewStorageItemService(repos Repositories, opts ...Option) *StorageItemServi
 }
 
 // Get returns the item with id, also when it is deleted.
-func (s *StorageItemService) Get(ctx context.Context, id domain.StorageItemID) (port.StorageItemView, error) {
-	item, err := s.get(ctx, id)
+func (s *StorageItemService) Get(ctx context.Context, grant domain.Grant, id domain.StorageItemID) (port.StorageItemView, error) {
+	item, err := s.get(ctx, grant, id, domain.ProjectRoleViewer)
 	if err != nil {
 		return port.StorageItemView{}, err
 	}
 
-	views, err := s.views(ctx, []domain.StorageItem{item})
+	views, err := s.views(ctx, grant, []domain.StorageItem{item})
 	if err != nil {
 		return port.StorageItemView{}, err
 	}
@@ -44,10 +44,10 @@ func (s *StorageItemService) Get(ctx context.Context, id domain.StorageItemID) (
 // ListInStorage returns one page of the items in storage. An unknown
 // storage is not found.
 func (s *StorageItemService) ListInStorage(
-	ctx context.Context, storage domain.StorageID, filter port.StorageItemFilter, page domain.PageRequest,
+	ctx context.Context, grant domain.Grant, storage domain.StorageID, filter port.StorageItemFilter, page domain.PageRequest,
 ) (domain.Page[port.StorageItemView], error) {
-	if _, err := s.repos.Storages.Get(ctx, storage); err != nil {
-		return domain.Page[port.StorageItemView]{}, fmt.Errorf("get storage %s: %w", storage, err)
+	if _, err := storageRole(ctx, s.repos, grant, storage); err != nil {
+		return domain.Page[port.StorageItemView]{}, err
 	}
 
 	items, err := s.repos.StorageItems.ListInStorage(ctx, storage, filter, page)
@@ -55,25 +55,25 @@ func (s *StorageItemService) ListInStorage(
 		return domain.Page[port.StorageItemView]{}, fmt.Errorf("list storage items: %w", err)
 	}
 
-	return s.pageViews(ctx, items)
+	return s.pageViews(ctx, grant, items)
 }
 
-// Search returns one page of items across all storages.
+// Search returns one page of items across all storages grant reaches.
 func (s *StorageItemService) Search(
-	ctx context.Context, filter port.StorageItemFilter, page domain.PageRequest,
+	ctx context.Context, grant domain.Grant, filter port.StorageItemFilter, page domain.PageRequest,
 ) (domain.Page[port.StorageItemView], error) {
-	items, err := s.repos.StorageItems.Search(ctx, filter, page)
+	items, err := s.repos.StorageItems.Search(ctx, grant.StorageAccess(), filter, page)
 	if err != nil {
 		return domain.Page[port.StorageItemView]{}, fmt.Errorf("search storage items: %w", err)
 	}
 
-	return s.pageViews(ctx, items)
+	return s.pageViews(ctx, grant, items)
 }
 
 // Create validates and stores a new item. Using the proposed asset tag of
 // the type's prefix advances its counter; any other free tag leaves it.
 func (s *StorageItemService) Create(
-	ctx context.Context, actor domain.UserID, in port.CreateStorageItemInput,
+	ctx context.Context, actor domain.UserID, grant domain.Grant, in port.CreateStorageItemInput,
 ) (port.StorageItemView, error) {
 	item, err := domain.NewStorageItem(domain.NewStorageItemParams{
 		ID:                    domain.StorageItemID(s.opts.newID()),
@@ -98,7 +98,7 @@ func (s *StorageItemService) Create(
 	}
 
 	err = s.repos.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		chain, err := s.checkRefs(ctx, item, nil, in.Modules)
+		chain, err := s.checkRefs(ctx, grant, item, nil, in.Modules)
 		if err != nil {
 			return err
 		}
@@ -132,18 +132,18 @@ func (s *StorageItemService) Create(
 
 	s.notify(ctx)
 
-	return s.Get(ctx, item.ID)
+	return s.Get(ctx, grant, item.ID)
 }
 
 // Update edits, moves and/or retypes an item. Deleted items fail with
 // domain.ErrStorageItemDeleted.
 func (s *StorageItemService) Update(
-	ctx context.Context, actor domain.UserID, id domain.StorageItemID, in port.UpdateStorageItemInput,
+	ctx context.Context, actor domain.UserID, grant domain.Grant, id domain.StorageItemID, in port.UpdateStorageItemInput,
 ) (port.StorageItemView, error) {
 	changed := false
 
 	err := s.repos.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		item, err := s.get(ctx, id)
+		item, err := s.get(ctx, grant, id, domain.ProjectRoleEditor)
 		if err != nil {
 			return err
 		}
@@ -165,7 +165,7 @@ func (s *StorageItemService) Update(
 			modules = *in.Modules
 		}
 
-		chain, err := s.checkRefs(ctx, item, &before, modules)
+		chain, err := s.checkRefs(ctx, grant, item, &before, modules)
 		if err != nil {
 			return err
 		}
@@ -201,31 +201,33 @@ func (s *StorageItemService) Update(
 		s.notify(ctx)
 	}
 
-	return s.Get(ctx, id)
+	return s.Get(ctx, grant, id)
 }
 
 // Delete marks an item deleted. An already deleted item fails with
 // domain.ErrStorageItemDeleted.
-func (s *StorageItemService) Delete(ctx context.Context, actor domain.UserID, id domain.StorageItemID) error {
-	return s.setDeleted(ctx, actor, id, domain.AuditStorageItemDelete, (*domain.StorageItem).Delete)
+func (s *StorageItemService) Delete(ctx context.Context, actor domain.UserID, grant domain.Grant, id domain.StorageItemID) error {
+	return s.setDeleted(ctx, actor, grant, id, domain.AuditStorageItemDelete, (*domain.StorageItem).Delete)
 }
 
 // Restore undoes Delete. An item that is not deleted fails with
 // domain.ErrStorageItemNotDeleted.
-func (s *StorageItemService) Restore(ctx context.Context, actor domain.UserID, id domain.StorageItemID) (port.StorageItemView, error) {
-	if err := s.setDeleted(ctx, actor, id, domain.AuditStorageItemRestore, (*domain.StorageItem).Restore); err != nil {
+func (s *StorageItemService) Restore(
+	ctx context.Context, actor domain.UserID, grant domain.Grant, id domain.StorageItemID,
+) (port.StorageItemView, error) {
+	if err := s.setDeleted(ctx, actor, grant, id, domain.AuditStorageItemRestore, (*domain.StorageItem).Restore); err != nil {
 		return port.StorageItemView{}, err
 	}
 
-	return s.Get(ctx, id)
+	return s.Get(ctx, grant, id)
 }
 
 func (s *StorageItemService) setDeleted(
-	ctx context.Context, actor domain.UserID, id domain.StorageItemID, action domain.AuditAction,
+	ctx context.Context, actor domain.UserID, grant domain.Grant, id domain.StorageItemID, action domain.AuditAction,
 	apply func(*domain.StorageItem, time.Time) error,
 ) error {
 	err := s.repos.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		item, err := s.get(ctx, id)
+		item, err := s.get(ctx, grant, id, domain.ProjectRoleEditor)
 		if err != nil {
 			return err
 		}
@@ -249,10 +251,27 @@ func (s *StorageItemService) setDeleted(
 	return nil
 }
 
-func (s *StorageItemService) get(ctx context.Context, id domain.StorageItemID) (domain.StorageItem, error) {
+// get loads the item with id when grant has at least role need in its
+// storage. Items grant does not reach are not found; a lower role fails
+// with domain.ErrStorageRoleRequired.
+func (s *StorageItemService) get(
+	ctx context.Context, grant domain.Grant, id domain.StorageItemID, need domain.ProjectRole,
+) (domain.StorageItem, error) {
 	item, err := s.repos.StorageItems.Get(ctx, id)
 	if err != nil {
 		return domain.StorageItem{}, fmt.Errorf("get storage item %s: %w", id, err)
+	}
+
+	roles, err := storageRoles(ctx, s.repos, grant, []domain.StorageID{item.StorageID})
+	if err != nil {
+		return domain.StorageItem{}, err
+	}
+
+	switch role := roles[item.StorageID]; {
+	case !role.ValidMemberRole():
+		return domain.StorageItem{}, fmt.Errorf("get storage item %s: %w", id, domain.ErrStorageItemNotFound)
+	case !role.AtLeast(need):
+		return domain.StorageItem{}, domain.ErrStorageRoleRequired
 	}
 
 	return item, nil
@@ -264,9 +283,9 @@ func (s *StorageItemService) get(ctx context.Context, id domain.StorageItemID) (
 // item's type when it was checked. modules are the request's modules, to
 // name the hardware module in errors.
 func (s *StorageItemService) checkRefs(
-	ctx context.Context, item domain.StorageItem, before *domain.StorageItem, modules []domain.ModuleParams,
+	ctx context.Context, grant domain.Grant, item domain.StorageItem, before *domain.StorageItem, modules []domain.ModuleParams,
 ) ([]domain.ItemType, error) {
-	if err := checkModuleRefs(ctx, s.repos, item, before, modules); err != nil {
+	if err := checkModuleRefs(ctx, s.repos, grant, item, before, modules); err != nil {
 		return nil, err
 	}
 
@@ -276,7 +295,7 @@ func (s *StorageItemService) checkRefs(
 	}
 
 	if isNew || item.StorageID != before.StorageID {
-		if err := checkItemStorage(ctx, s.repos, item.StorageID); err != nil {
+		if err := checkItemStorage(ctx, s.repos, grant, item.StorageID); err != nil {
 			return nil, err
 		}
 	}
@@ -359,9 +378,9 @@ func (s *StorageItemService) checkResponsible(ctx context.Context, id domain.Use
 }
 
 func (s *StorageItemService) pageViews(
-	ctx context.Context, items domain.Page[domain.StorageItem],
+	ctx context.Context, grant domain.Grant, items domain.Page[domain.StorageItem],
 ) (domain.Page[port.StorageItemView], error) {
-	views, err := s.views(ctx, items.Items)
+	views, err := s.views(ctx, grant, items.Items)
 	if err != nil {
 		return domain.Page[port.StorageItemView]{}, err
 	}
@@ -370,8 +389,10 @@ func (s *StorageItemService) pageViews(
 }
 
 // views resolves the types, responsible people, hardware manufacturers
-// and models and WWAN SIM card items of items with one lookup each. Unknown ones are passed with only the ID set.
-func (s *StorageItemService) views(ctx context.Context, items []domain.StorageItem) ([]port.StorageItemView, error) {
+// and models and WWAN SIM card items of items with one lookup each, and
+// grant's role in their storages. Unknown ones, and SIM card items grant
+// does not reach, are passed with only the ID set.
+func (s *StorageItemService) views(ctx context.Context, grant domain.Grant, items []domain.StorageItem) ([]port.StorageItemView, error) {
 	typeIDs := make([]domain.ItemTypeID, 0, len(items))
 	userIDs := make([]domain.UserID, 0, len(items))
 
@@ -392,6 +413,11 @@ func (s *StorageItemService) views(ctx context.Context, items []domain.StorageIt
 		return nil, err
 	}
 
+	roles, err := itemStorageRoles(ctx, s.repos, grant, items, simCardItem)
+	if err != nil {
+		return nil, err
+	}
+
 	types, err := s.repos.ItemTypes.GetMany(ctx, unique(typeIDs))
 	if err != nil {
 		return nil, fmt.Errorf("get item types: %w", err)
@@ -407,7 +433,7 @@ func (s *StorageItemService) views(ctx context.Context, items []domain.StorageIt
 	views := make([]port.StorageItemView, 0, len(items))
 
 	for _, i := range items {
-		v := port.StorageItemView{StorageItem: i, Type: domain.ItemType{ID: i.TypeID}}
+		v := port.StorageItemView{StorageItem: i, Type: domain.ItemType{ID: i.TypeID}, Role: roles[i.StorageID]}
 		if t, ok := typeByID[i.TypeID]; ok {
 			v.Type = t
 		}
@@ -422,12 +448,41 @@ func (s *StorageItemService) views(ctx context.Context, items []domain.StorageIt
 		}
 
 		v.Manufacturer, v.Model = hardware(i)
-		v.SimCardItem = simCardItem(i)
+		v.SimCardItem = visibleItem(simCardItem(i), roles)
 
 		views = append(views, v)
 	}
 
 	return views, nil
+}
+
+// visibleItem returns item, or only its ID when roles do not reach its
+// storage. A nil item stays nil.
+func visibleItem(item *domain.StorageItem, roles map[domain.StorageID]domain.ProjectRole) *domain.StorageItem {
+	if item == nil || roles[item.StorageID].ValidMemberRole() {
+		return item
+	}
+
+	return &domain.StorageItem{ID: item.ID}
+}
+
+// itemStorageRoles returns grant's roles in the storages of items and of
+// their SIM card items.
+func itemStorageRoles(
+	ctx context.Context, repos Repositories, grant domain.Grant, items []domain.StorageItem,
+	simCardItem func(domain.StorageItem) *domain.StorageItem,
+) (map[domain.StorageID]domain.ProjectRole, error) {
+	ids := make([]domain.StorageID, 0, len(items))
+
+	for _, i := range items {
+		ids = append(ids, i.StorageID)
+
+		if sim := simCardItem(i); sim != nil {
+			ids = append(ids, sim.StorageID)
+		}
+	}
+
+	return storageRoles(ctx, repos, grant, ids)
 }
 
 func (s *StorageItemService) newModuleID() domain.ModuleID { return domain.ModuleID(s.opts.newID()) }
@@ -439,17 +494,15 @@ func (s *StorageItemService) notify(ctx context.Context) {
 }
 
 // checkItemStorage fails with domain.ErrStorageItemStorageNotFound unless
-// the storage an item is put in exists.
-func checkItemStorage(ctx context.Context, repos Repositories, storage domain.StorageID) error {
-	if _, err := repos.Storages.Get(ctx, storage); err != nil {
-		if errors.Is(err, domain.ErrStorageNotFound) {
-			return domain.ErrStorageItemStorageNotFound
-		}
-
-		return fmt.Errorf("get storage %s: %w", storage, err)
+// the storage an item is put in exists and grant reaches it, and with
+// domain.ErrStorageRoleRequired unless grant is an editor there.
+func checkItemStorage(ctx context.Context, repos Repositories, grant domain.Grant, storage domain.StorageID) error {
+	_, err := requireStorageRole(ctx, repos, grant, storage, domain.ProjectRoleEditor)
+	if errors.Is(err, domain.ErrStorageNotFound) {
+		return domain.ErrStorageItemStorageNotFound
 	}
 
-	return nil
+	return err
 }
 
 // itemAudit lists what changed from before to item; initial records every

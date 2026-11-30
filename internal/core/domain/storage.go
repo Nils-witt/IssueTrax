@@ -15,13 +15,20 @@ func (id StorageID) String() string { return uuid.UUID(id).String() }
 // shelf or box). Storages form a tree through their optional parent; names
 // are unique among siblings, ignoring case. Storages are global, not tied
 // to a project, and are never deleted.
+//
+// Who may do what in a storage follows its roles (see StorageRoleAlong):
+// the default role and members of a storage apply to its whole subtree.
 type Storage struct {
 	ID StorageID
 	// ParentID is nil for a root storage.
-	ParentID  *StorageID
-	Name      string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ParentID *StorageID
+	Name     string
+	// DefaultRole is the role every signed-in person has in the storage and
+	// its subtree: none, viewer or editor. ProjectRoleNone on a child
+	// storage means it only inherits from its ancestors.
+	DefaultRole ProjectRole
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // StorageListItem is a storage together with the number of its direct
@@ -39,7 +46,10 @@ type NewStorageParams struct {
 	ID       StorageID
 	ParentID *StorageID
 	Name     string
-	Now      time.Time
+	// DefaultRole defaults to DefaultProjectRole for a root storage and to
+	// ProjectRoleNone (inherit) for a child.
+	DefaultRole string
+	Now         time.Time
 }
 
 // NewStorage validates p and builds a Storage. It does not check that the
@@ -48,11 +58,20 @@ func NewStorage(p NewStorageParams) (Storage, error) {
 	f := fieldErrors{}
 
 	storage := Storage{
-		ID:        p.ID,
-		ParentID:  p.ParentID,
-		Name:      checkRequiredText(f, "name", p.Name, maxProjectNameRunes),
-		CreatedAt: p.Now,
-		UpdatedAt: p.Now,
+		ID:          p.ID,
+		ParentID:    p.ParentID,
+		Name:        checkRequiredText(f, "name", p.Name, maxProjectNameRunes),
+		DefaultRole: DefaultProjectRole,
+		CreatedAt:   p.Now,
+		UpdatedAt:   p.Now,
+	}
+
+	if p.ParentID != nil {
+		storage.DefaultRole = ProjectRoleNone
+	}
+
+	if p.DefaultRole != "" {
+		storage.DefaultRole = checkDefaultRole(f, p.DefaultRole)
 	}
 
 	if err := f.err(); err != nil {
@@ -69,8 +88,9 @@ type StorageParentChange struct {
 
 // StorageChanges lists the mutable storage fields; nil means unchanged.
 type StorageChanges struct {
-	Name   *string
-	Parent *StorageParentChange
+	Name        *string
+	Parent      *StorageParentChange
+	DefaultRole *string
 }
 
 // Apply validates and applies c. On error s is left unchanged. It rejects
@@ -91,11 +111,15 @@ func (s *Storage) Apply(c StorageChanges, now time.Time) error {
 		next.ParentID = c.Parent.ID
 	}
 
+	if c.DefaultRole != nil {
+		next.DefaultRole = checkDefaultRole(f, *c.DefaultRole)
+	}
+
 	if err := f.err(); err != nil {
 		return err
 	}
 
-	if next.Name != s.Name || !sameStorageID(next.ParentID, s.ParentID) {
+	if next.Name != s.Name || !sameStorageID(next.ParentID, s.ParentID) || next.DefaultRole != s.DefaultRole {
 		next.UpdatedAt = now
 	}
 

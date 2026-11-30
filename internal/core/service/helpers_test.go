@@ -107,6 +107,7 @@ func newFixture(t *testing.T) *fixture {
 		Comments:          memory.NewCommentRepository(store),
 		Attachments:       memory.NewAttachmentRepository(store),
 		Storages:          memory.NewStorageRepository(store),
+		StorageMembers:    memory.NewStorageMemberRepository(store),
 		ItemTypes:         memory.NewItemTypeRepository(store),
 		Manufacturers:     memory.NewManufacturerRepository(store),
 		HardwareModels:    memory.NewHardwareModelRepository(store),

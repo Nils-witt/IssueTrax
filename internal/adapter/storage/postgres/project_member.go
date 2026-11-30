@@ -1,4 +1,4 @@
-package postgres
+package postgres //nolint:dupl // storage_member.go is the same for storages
 
 import (
 	"context"

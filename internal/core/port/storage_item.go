@@ -81,24 +81,36 @@ type StorageItemView struct {
 	Manufacturer *domain.Manufacturer
 	Model        *domain.HardwareModel
 	SimCardItem  *domain.StorageItem
+	// Role is the caller's role in the item's storage (see
+	// domain.Grant.StorageRoleIn).
+	Role domain.ProjectRole
 }
 
 // StorageItemService is the driving port for storage item use cases.
 // Delete only marks an item deleted; Restore undoes it. Deleted items
 // cannot be updated.
+//
+// Items follow the roles of the storage they are kept in: items in
+// storages the caller's grant does not reach are not found
+// (domain.ErrStorageItemNotFound, or domain.ErrStorageItemStorageNotFound
+// for a target storage); reading needs viewer, every change editor (in the
+// item's storage and, when moving, the target storage), else
+// domain.ErrStorageRoleRequired.
 type StorageItemService interface {
 	// Get returns the item, also when it is deleted.
-	Get(ctx context.Context, id domain.StorageItemID) (StorageItemView, error)
+	Get(ctx context.Context, grant domain.Grant, id domain.StorageItemID) (StorageItemView, error)
 	// ListInStorage returns one page of the items in storage, Search one
-	// page across all storages; both order by name.
+	// page across all storages the caller reaches; both order by name.
 	ListInStorage(
-		ctx context.Context, storage domain.StorageID, filter StorageItemFilter, page domain.PageRequest,
+		ctx context.Context, grant domain.Grant, storage domain.StorageID, filter StorageItemFilter, page domain.PageRequest,
 	) (domain.Page[StorageItemView], error)
-	Search(ctx context.Context, filter StorageItemFilter, page domain.PageRequest) (domain.Page[StorageItemView], error)
-	Create(ctx context.Context, actor domain.UserID, in CreateStorageItemInput) (StorageItemView, error)
-	Update(ctx context.Context, actor domain.UserID, id domain.StorageItemID, in UpdateStorageItemInput) (StorageItemView, error)
-	Delete(ctx context.Context, actor domain.UserID, id domain.StorageItemID) error
-	Restore(ctx context.Context, actor domain.UserID, id domain.StorageItemID) (StorageItemView, error)
+	Search(ctx context.Context, grant domain.Grant, filter StorageItemFilter, page domain.PageRequest) (domain.Page[StorageItemView], error)
+	Create(ctx context.Context, actor domain.UserID, grant domain.Grant, in CreateStorageItemInput) (StorageItemView, error)
+	Update(
+		ctx context.Context, actor domain.UserID, grant domain.Grant, id domain.StorageItemID, in UpdateStorageItemInput,
+	) (StorageItemView, error)
+	Delete(ctx context.Context, actor domain.UserID, grant domain.Grant, id domain.StorageItemID) error
+	Restore(ctx context.Context, actor domain.UserID, grant domain.Grant, id domain.StorageItemID) (StorageItemView, error)
 }
 
 // StorageItemRepository is the driven port for persisting storage items
@@ -112,7 +124,8 @@ type StorageItemService interface {
 // returns the known items among ids, deleted ones included, in no
 // particular order. ListInStorage (Recursive applies) and Search return
 // either only live or only deleted items (Deleted), apply the other
-// filters and order by lower(name), then ID. Modules are always in
+// filters and order by lower(name), then ID; Search only returns items kept
+// in storages within access. Modules are always in
 // domain.SortModules order. AssetTagTaken reports whether any item has tag.
 type StorageItemRepository interface {
 	Create(ctx context.Context, item domain.StorageItem) error
@@ -122,6 +135,8 @@ type StorageItemRepository interface {
 	ListInStorage(
 		ctx context.Context, storage domain.StorageID, filter StorageItemFilter, page domain.PageRequest,
 	) (domain.Page[domain.StorageItem], error)
-	Search(ctx context.Context, filter StorageItemFilter, page domain.PageRequest) (domain.Page[domain.StorageItem], error)
+	Search(
+		ctx context.Context, access domain.StorageAccess, filter StorageItemFilter, page domain.PageRequest,
+	) (domain.Page[domain.StorageItem], error)
 	AssetTagTaken(ctx context.Context, tag string) (bool, error)
 }

@@ -35,6 +35,8 @@ type storageItemResponse struct {
 	UpdatedAt time.Time    `json:"updatedAt"`
 	// DeletedAt is null unless the item is deleted.
 	DeletedAt *time.Time `json:"deletedAt"`
+	// Role is what the caller may do in the item's storage.
+	Role string `json:"role"`
 }
 
 func toStorageItemResponse(v port.StorageItemView) storageItemResponse {
@@ -43,7 +45,7 @@ func toStorageItemResponse(v port.StorageItemView) storageItemResponse {
 		Type: toItemTypeRef(v.Type), Usable: v.Usable, OrderDate: v.OrderDate, CommissionedAt: v.CommissionedAt,
 		DecommissionedAt: v.DecommissionedAt, DecommissioningReason: v.DecommissioningReason,
 		Modules: toModulesJSON(v), CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, DeletedAt: v.DeletedAt,
-		Attributes: map[string]json.RawMessage(v.Attributes),
+		Attributes: map[string]json.RawMessage(v.Attributes), Role: string(v.Role),
 	}
 
 	if resp.Attributes == nil {
@@ -105,7 +107,7 @@ func (h *Handler) searchStorageItems(w http.ResponseWriter, r *http.Request, _ d
 		return
 	}
 
-	found, err := h.storageItems.Search(r.Context(), filter, page)
+	found, err := h.storageItems.Search(r.Context(), grantOf(r), filter, page)
 	if err != nil {
 		h.writeDomainError(w, r, err)
 		return
@@ -134,7 +136,7 @@ func (h *Handler) listStorageItemsInStorage(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	items, err := h.storageItems.ListInStorage(r.Context(), storage, filter, page)
+	items, err := h.storageItems.ListInStorage(r.Context(), grantOf(r), storage, filter, page)
 	if err != nil {
 		h.writeDomainError(w, r, err)
 		return
@@ -198,7 +200,7 @@ func (h *Handler) createStorageItem(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 
-	item, err := h.storageItems.Create(r.Context(), user.ID, in)
+	item, err := h.storageItems.Create(r.Context(), user.ID, grantOf(r), in)
 	if err != nil {
 		h.writeDomainError(w, r, err)
 		return
@@ -245,7 +247,7 @@ func (h *Handler) getStorageItem(w http.ResponseWriter, r *http.Request, _ domai
 		return
 	}
 
-	item, err := h.storageItems.Get(r.Context(), id)
+	item, err := h.storageItems.Get(r.Context(), grantOf(r), id)
 	if err != nil {
 		h.writeDomainError(w, r, err)
 		return
@@ -274,7 +276,7 @@ func (h *Handler) updateStorageItem(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 
-	item, err := h.storageItems.Update(r.Context(), user.ID, id, in)
+	item, err := h.storageItems.Update(r.Context(), user.ID, grantOf(r), id, in)
 	if err != nil {
 		h.writeDomainError(w, r, err)
 		return
@@ -346,7 +348,7 @@ func (h *Handler) deleteStorageItem(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 
-	if err := h.storageItems.Delete(r.Context(), user.ID, id); err != nil {
+	if err := h.storageItems.Delete(r.Context(), user.ID, grantOf(r), id); err != nil {
 		h.writeDomainError(w, r, err)
 		return
 	}
@@ -362,7 +364,7 @@ func (h *Handler) restoreStorageItem(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 
-	item, err := h.storageItems.Restore(r.Context(), user.ID, id)
+	item, err := h.storageItems.Restore(r.Context(), user.ID, grantOf(r), id)
 	if err != nil {
 		h.writeDomainError(w, r, err)
 		return

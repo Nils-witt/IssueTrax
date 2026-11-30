@@ -25,7 +25,9 @@ SELECT EXISTS (SELECT 1 FROM storage_items WHERE lower(asset_tag) = lower(@asset
 
 -- name: ListStorageItems :many
 -- One page of the items matching the filters, ordered by name. A NULL
--- @storage_id searches all storages; @recursive adds its subtree. A NULL
+-- @storage_id searches all storages; @recursive adds its subtree. Only
+-- items in storages within reach are listed: every storage with
+-- @all_storages, else the subtrees of @storage_ids. A NULL
 -- @type_id keeps every type; @include_subtypes adds its descendants.
 -- @pattern is a pre-escaped ILIKE pattern ('%term%'), empty for no search;
 -- @mac matches interface MACs and Bluetooth addresses exactly.
@@ -33,6 +35,10 @@ WITH RECURSIVE subtree (id) AS (
     SELECT sqlc.narg('storage_id')::uuid WHERE sqlc.narg('storage_id')::uuid IS NOT NULL
     UNION
     SELECT s.id FROM storages s JOIN subtree t ON s.parent_id = t.id WHERE @recursive::boolean
+), reach (id) AS (
+    SELECT s.id FROM storages s WHERE NOT @all_storages::boolean AND s.id = ANY (@storage_ids::uuid[])
+    UNION
+    SELECT s.id FROM storages s JOIN reach r ON s.parent_id = r.id
 ), types (id) AS (
     SELECT sqlc.narg('type_id')::uuid WHERE sqlc.narg('type_id')::uuid IS NOT NULL
     UNION
@@ -40,6 +46,7 @@ WITH RECURSIVE subtree (id) AS (
 )
 SELECT i.* FROM storage_items i
 WHERE (sqlc.narg('storage_id')::uuid IS NULL OR i.storage_id IN (SELECT id FROM subtree))
+  AND (@all_storages::boolean OR i.storage_id IN (SELECT id FROM reach))
   AND (sqlc.narg('type_id')::uuid IS NULL OR i.item_type_id IN (SELECT id FROM types))
   AND (i.deleted_at IS NOT NULL) = @deleted::boolean
   AND (sqlc.narg('usable')::boolean IS NULL OR i.usable = sqlc.narg('usable')::boolean)
@@ -80,6 +87,10 @@ WITH RECURSIVE subtree (id) AS (
     SELECT sqlc.narg('storage_id')::uuid WHERE sqlc.narg('storage_id')::uuid IS NOT NULL
     UNION
     SELECT s.id FROM storages s JOIN subtree t ON s.parent_id = t.id WHERE @recursive::boolean
+), reach (id) AS (
+    SELECT s.id FROM storages s WHERE NOT @all_storages::boolean AND s.id = ANY (@storage_ids::uuid[])
+    UNION
+    SELECT s.id FROM storages s JOIN reach r ON s.parent_id = r.id
 ), types (id) AS (
     SELECT sqlc.narg('type_id')::uuid WHERE sqlc.narg('type_id')::uuid IS NOT NULL
     UNION
@@ -87,6 +98,7 @@ WITH RECURSIVE subtree (id) AS (
 )
 SELECT count(*) FROM storage_items i
 WHERE (sqlc.narg('storage_id')::uuid IS NULL OR i.storage_id IN (SELECT id FROM subtree))
+  AND (@all_storages::boolean OR i.storage_id IN (SELECT id FROM reach))
   AND (sqlc.narg('type_id')::uuid IS NULL OR i.item_type_id IN (SELECT id FROM types))
   AND (i.deleted_at IS NOT NULL) = @deleted::boolean
   AND (sqlc.narg('usable')::boolean IS NULL OR i.usable = sqlc.narg('usable')::boolean)

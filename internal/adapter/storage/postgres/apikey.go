@@ -40,6 +40,8 @@ func (r *APIKeyRepository) Create(ctx context.Context, k domain.APIKey) error {
 		Scopes:      scopeStrings(k.Grant.Scopes),
 		AllProjects: k.Grant.AllProjects,
 		Projects:    projectStrings(k.Grant.Projects),
+		AllStorages: k.Grant.AllStorages,
+		Storages:    storageUUIDs(k.Grant.Storages),
 	})
 	if err != nil {
 		return fmt.Errorf("insert api key: %w", err)
@@ -119,7 +121,10 @@ func toAPIKey(row sqlc.ApiKey) domain.APIKey {
 		ExpiresAt:  utcPtr(row.ExpiresAt),
 		LastUsedAt: utcPtr(row.LastUsedAt),
 		RevokedAt:  utcPtr(row.RevokedAt),
-		Grant:      toGrant(row.AllScopes, row.Scopes, row.AllProjects, row.Projects),
+		Grant: toGrant(grantColumns{
+			allScopes: row.AllScopes, scopes: row.Scopes, allProjects: row.AllProjects, projects: row.Projects,
+			allStorages: row.AllStorages, storages: row.Storages,
+		}),
 	}
 }
 

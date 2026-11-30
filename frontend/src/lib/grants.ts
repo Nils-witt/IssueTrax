@@ -31,14 +31,22 @@ export function keyGrantFrom(account: Grant): Grant {
     scopes: account.allScopes ? [...allScopes].sort() : [...account.scopes],
     allProjects: true,
     projects: [],
+    allStorages: true,
+    storages: [],
   };
 }
 
 /** Reports whether grant allows nothing at all. */
 export function grantsNothing(g: Grant): boolean {
-  return (!g.allScopes && g.scopes.length === 0) || (!g.allProjects && g.projects.length === 0 && onlyProjectScopes(g));
+  if (!g.allScopes && g.scopes.length === 0) return true;
+  if (g.allScopes) return false;
+
+  const noProjects = !g.allProjects && g.projects.length === 0;
+  const noStorages = !g.allStorages && g.storages.length === 0;
+
+  // Every scope needs something it cannot reach.
+  return g.scopes.every((s) => (noProjects && projectScope.test(s)) || (noStorages && storageScope.test(s)));
 }
 
-function onlyProjectScopes(g: Grant): boolean {
-  return !g.allScopes && g.scopes.every((s) => /^(projects|issues|comments|attachments):/.test(s));
-}
+const projectScope = /^(projects|issues|comments|attachments):/;
+const storageScope = /^storage:/;

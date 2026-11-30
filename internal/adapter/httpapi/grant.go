@@ -16,10 +16,22 @@ type grantResponse struct {
 	// AllProjects lets project-bound scopes reach every project.
 	AllProjects bool     `json:"allProjects"`
 	Projects    []string `json:"projects"`
+	// AllStorages lets the storage scopes reach every storage.
+	AllStorages bool `json:"allStorages"`
+	// Storages are the IDs of the storages whose subtrees the storage
+	// scopes reach.
+	Storages []string `json:"storages"`
 }
 
 func toGrantResponse(g domain.Grant) grantResponse {
-	resp := grantResponse{AllScopes: g.AllScopes, Scopes: []string{}, AllProjects: g.AllProjects, Projects: []string{}}
+	resp := grantResponse{
+		AllScopes: g.AllScopes, Scopes: []string{}, AllProjects: g.AllProjects, Projects: []string{},
+		AllStorages: g.AllStorages, Storages: []string{},
+	}
+
+	for _, id := range g.Storages {
+		resp.Storages = append(resp.Storages, id.String())
+	}
 
 	for _, s := range g.Scopes {
 		resp.Scopes = append(resp.Scopes, string(s))
@@ -32,17 +44,24 @@ func toGrantResponse(g domain.Grant) grantResponse {
 	return resp
 }
 
-// grantRequest is the JSON body that sets a grant. Scopes and Projects are
-// ignored when AllScopes respectively AllProjects is true.
+// grantRequest is the JSON body that sets a grant. Scopes, Projects and
+// Storages are ignored when AllScopes, AllProjects respectively AllStorages
+// is true. A missing allStorages means true, so clients that predate
+// storage limits keep granting every storage.
 type grantRequest struct {
 	AllScopes   bool     `json:"allScopes"`
 	Scopes      []string `json:"scopes"`
 	AllProjects bool     `json:"allProjects"`
 	Projects    []string `json:"projects"`
+	AllStorages *bool    `json:"allStorages"`
+	Storages    []string `json:"storages"`
 }
 
 func (g grantRequest) toGrant() (domain.Grant, error) {
-	return domain.NewGrant(g.AllScopes, g.Scopes, g.AllProjects, g.Projects)
+	return domain.NewGrant(domain.GrantParams{
+		AllScopes: g.AllScopes, Scopes: g.Scopes, AllProjects: g.AllProjects, Projects: g.Projects,
+		AllStorages: g.AllStorages == nil || *g.AllStorages, Storages: g.Storages,
+	})
 }
 
 type grantKey struct{}

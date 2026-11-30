@@ -30,11 +30,12 @@ func NewStorageRepository(db *DB) *StorageRepository { return &StorageRepository
 // Create inserts storage.
 func (r *StorageRepository) Create(ctx context.Context, s domain.Storage) error {
 	err := r.db.queries(ctx).CreateStorage(ctx, sqlc.CreateStorageParams{
-		ID:        uuid.UUID(s.ID),
-		ParentID:  toPgStorageID(s.ParentID),
-		Name:      s.Name,
-		CreatedAt: s.CreatedAt,
-		UpdatedAt: s.UpdatedAt,
+		ID:          uuid.UUID(s.ID),
+		ParentID:    toPgStorageID(s.ParentID),
+		Name:        s.Name,
+		DefaultRole: string(s.DefaultRole),
+		CreatedAt:   s.CreatedAt,
+		UpdatedAt:   s.UpdatedAt,
 	})
 
 	switch {
@@ -50,10 +51,11 @@ func (r *StorageRepository) Create(ctx context.Context, s domain.Storage) error 
 // Update stores the parent, name and update time of storage.
 func (r *StorageRepository) Update(ctx context.Context, s domain.Storage) error {
 	n, err := r.db.queries(ctx).UpdateStorage(ctx, sqlc.UpdateStorageParams{
-		ID:        uuid.UUID(s.ID),
-		ParentID:  toPgStorageID(s.ParentID),
-		Name:      s.Name,
-		UpdatedAt: s.UpdatedAt,
+		ID:          uuid.UUID(s.ID),
+		ParentID:    toPgStorageID(s.ParentID),
+		Name:        s.Name,
+		DefaultRole: string(s.DefaultRole),
+		UpdatedAt:   s.UpdatedAt,
 	})
 
 	switch {
@@ -82,18 +84,21 @@ func (r *StorageRepository) Get(ctx context.Context, id domain.StorageID) (domai
 	return toStorageListItem(row), nil
 }
 
-// ListChildren returns one page of parent's children ordered by
-// lower(name), then ID.
+// ListChildren returns one page of parent's children within access (for a
+// nil parent the topmost storages within access) ordered by lower(name),
+// then ID.
 func (r *StorageRepository) ListChildren(
-	ctx context.Context, parent *domain.StorageID, page domain.PageRequest,
+	ctx context.Context, parent *domain.StorageID, access domain.StorageAccess, page domain.PageRequest,
 ) (domain.Page[domain.StorageListItem], error) {
 	cursor, hasCursor, err := domain.DecodeCursor[domain.StorageCursor](page.Cursor)
 	if err != nil {
 		return domain.Page[domain.StorageListItem]{}, err
 	}
 
+	all, ids := storageAccessParams(access)
 	params := sqlc.ListStorageChildrenParams{
-		ParentID: toPgStorageID(parent), HasCursor: hasCursor, CursorName: cursor.Name, RowLimit: pageLimit(page.Limit),
+		ParentID: toPgStorageID(parent), AllStorages: all, StorageIds: ids,
+		HasCursor: hasCursor, CursorName: cursor.Name, RowLimit: pageLimit(page.Limit),
 	}
 
 	if hasCursor {
@@ -112,7 +117,9 @@ func (r *StorageRepository) ListChildren(
 			return fmt.Errorf("select storages: %w", err)
 		}
 
-		if result.Total, err = q.CountStorageChildren(ctx, params.ParentID); err != nil {
+		if result.Total, err = q.CountStorageChildren(ctx, sqlc.CountStorageChildrenParams{
+			AllStorages: all, ParentID: params.ParentID, StorageIds: ids,
+		}); err != nil {
 			return fmt.Errorf("count storages: %w", err)
 		}
 
@@ -136,6 +143,28 @@ func (r *StorageRepository) ListChildren(
 	}
 
 	return result, nil
+}
+
+// Paths returns the path from the root of each known storage among ids.
+func (r *StorageRepository) Paths(ctx context.Context, ids []domain.StorageID) (map[domain.StorageID][]domain.StorageID, error) {
+	if len(ids) == 0 {
+		return map[domain.StorageID][]domain.StorageID{}, nil
+	}
+
+	rows, err := r.db.queries(ctx).GetStoragePaths(ctx, storageUUIDs(ids))
+	if err != nil {
+		return nil, fmt.Errorf("select storage paths: %w", err)
+	}
+
+	// Rows come per storage, farthest ancestor first.
+	paths := make(map[domain.StorageID][]domain.StorageID, len(ids))
+
+	for _, row := range rows {
+		id := domain.StorageID(row.StorageID)
+		paths[id] = append(paths[id], domain.StorageID(row.AncestorID))
+	}
+
+	return paths, nil
 }
 
 // IsDescendant reports whether candidate lies in ancestor's subtree.
@@ -170,10 +199,11 @@ func toPgStorageID(id *domain.StorageID) pgtype.UUID {
 
 func toStorageListItem(row sqlc.GetStorageRow) domain.StorageListItem {
 	s := domain.Storage{
-		ID:        domain.StorageID(row.ID),
-		Name:      row.Name,
-		CreatedAt: row.CreatedAt.UTC(),
-		UpdatedAt: row.UpdatedAt.UTC(),
+		ID:          domain.StorageID(row.ID),
+		Name:        row.Name,
+		DefaultRole: domain.ProjectRole(row.DefaultRole),
+		CreatedAt:   row.CreatedAt.UTC(),
+		UpdatedAt:   row.UpdatedAt.UTC(),
 	}
 
 	if row.ParentID.Valid {
