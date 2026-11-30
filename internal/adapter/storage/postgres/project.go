@@ -30,6 +30,7 @@ func (r *ProjectRepository) Create(ctx context.Context, p domain.Project) error 
 		Key:         string(p.Key),
 		Name:        p.Name,
 		Description: p.Description,
+		DefaultRole: string(p.DefaultRole),
 		CreatedAt:   p.CreatedAt,
 		UpdatedAt:   p.UpdatedAt,
 	})
@@ -52,6 +53,7 @@ func (r *ProjectRepository) Update(ctx context.Context, p domain.Project) error 
 		ID:          uuid.UUID(p.ID),
 		Name:        p.Name,
 		Description: p.Description,
+		DefaultRole: string(p.DefaultRole),
 		UpdatedAt:   p.UpdatedAt,
 	})
 
@@ -177,6 +179,7 @@ func toProject(row sqlc.GetProjectByKeyRow) domain.Project {
 		Key:         domain.ProjectKey(row.Key),
 		Name:        row.Name,
 		Description: row.Description,
+		DefaultRole: domain.ProjectRole(row.DefaultRole),
 		CreatedAt:   row.CreatedAt.UTC(),
 		UpdatedAt:   row.UpdatedAt.UTC(),
 	}

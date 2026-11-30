@@ -64,10 +64,33 @@ type Grant struct {
 	// Projects are the reachable projects when AllProjects is false: sorted
 	// and unique.
 	Projects []ProjectKey
+	// ProjectRoles, when not nil, further limits the project-bound scopes
+	// per project: what a person may do in each project they reach. It is
+	// set only by PersonGrant; service account grants never have it.
+	ProjectRoles map[ProjectKey]ProjectRole
 }
 
 // FullGrant returns a grant that allows everything.
 func FullGrant() Grant { return Grant{AllScopes: true, AllProjects: true} }
+
+// PersonGrant returns what a person with the given effective project roles
+// may do: every global scope, and in each project what their role there
+// allows. Projects with ProjectRoleNone (or missing) are not reachable.
+// Administrators get FullGrant instead.
+func PersonGrant(roles map[ProjectKey]ProjectRole) Grant {
+	g := Grant{AllScopes: true, Projects: []ProjectKey{}, ProjectRoles: make(map[ProjectKey]ProjectRole, len(roles))}
+
+	for key, role := range roles {
+		if role.ValidMemberRole() {
+			g.Projects = append(g.Projects, key)
+			g.ProjectRoles[key] = role
+		}
+	}
+
+	slices.Sort(g.Projects)
+
+	return g
+}
 
 // NewGrant validates and normalizes a grant. scopes is ignored when
 // allScopes is set and projects when allProjects is set. Invalid entries are
@@ -128,10 +151,47 @@ func (g Grant) AllowsProject(project ProjectKey) bool {
 	return g.AllProjects || slices.Contains(g.Projects, project)
 }
 
-// Allowed reports whether g includes scope s for project. An empty
-// project checks the scope alone.
+// Allowed reports whether g includes scope s for project, taking a
+// person's role in the project into account. An empty project checks the
+// scope alone.
 func (g Grant) Allowed(s Scope, project ProjectKey) bool {
-	return g.Allows(s) && (project == "" || g.AllowsProject(project))
+	return g.Allows(s) && (project == "" || g.AllowsProject(project) && g.RoleAllows(s, project))
+}
+
+// RoleAllows reports whether a person's role in project permits scope s.
+// Grants without project roles (service accounts, admins) always pass, as
+// does every scope that is not bound to a project.
+func (g Grant) RoleAllows(s Scope, project ProjectKey) bool {
+	return g.ProjectRoles == nil || g.ProjectRoles[project].Permits(s)
+}
+
+// RoleIn returns what g may do in project, expressed as a role. For grants
+// without project roles it is derived from the scopes: projects:write is
+// maintainer, issues:write editor, a read scope viewer.
+func (g Grant) RoleIn(project ProjectKey) ProjectRole {
+	if g.ProjectRoles != nil {
+		return EffectiveProjectRole(ProjectRoleNone, g.ProjectRoles[project])
+	}
+
+	switch {
+	case !g.AllowsProject(project):
+		return ProjectRoleNone
+	case g.Allows(ScopeProjectsWrite):
+		return ProjectRoleMaintainer
+	case g.Allows(ScopeIssuesWrite):
+		return ProjectRoleEditor
+	case g.Allows(ScopeIssuesRead), g.Allows(ScopeProjectsRead):
+		return ProjectRoleViewer
+	default:
+		return ProjectRoleNone
+	}
+}
+
+// MayCreateProjects reports whether g may create projects (given
+// projects:write): people may, as may keys that reach every project; keys
+// limited to some projects may not add more.
+func (g Grant) MayCreateProjects() bool {
+	return g.Allows(ScopeProjectsWrite) && (g.AllProjects || g.ProjectRoles != nil)
 }
 
 // ProjectAccess returns the projects g reaches.

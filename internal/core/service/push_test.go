@@ -135,6 +135,7 @@ func TestPushService_Deliver(t *testing.T) {
 	sender := &fakeSender{gone: []string{endpoint("old")}, failing: []string{endpoint("down")}}
 	push := service.NewPushService(f.repos, sender)
 	ada, bob, eve := f.addUser(t, "ada"), f.addUser(t, "bob"), f.addUser(t, "eve")
+	f.addProject(t, "TRAX", "IssueTrax")
 
 	subscribe(t, push, bob.ID, "phone")
 	subscribe(t, push, bob.ID, "old")
@@ -168,6 +169,42 @@ func TestPushService_Deliver(t *testing.T) {
 	subs, _ := f.repos.PushSubscriptions.ListByUsers(t.Context(), []domain.UserID{bob.ID})
 	if len(subs) != 2 || slices.ContainsFunc(subs, func(s domain.PushSubscription) bool { return s.Endpoint == endpoint("old") }) {
 		t.Fatalf("subscriptions after Deliver() = %+v, want the gone one removed", subs)
+	}
+}
+
+func TestPushService_DeliverOnlyToPeopleWithAccess(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	sender := &fakeSender{}
+	push := service.NewPushService(f.repos, sender)
+	ada, bob, eve := f.addUser(t, "ada"), f.addUser(t, "bob"), f.addUser(t, "eve")
+	f.addProject(t, "SEC", "Secret")
+
+	if _, err := f.projects.Update(t.Context(), f.tester(t), "SEC", port.UpdateProjectInput{DefaultRole: new("none")}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := f.projects.SetMember(t.Context(), f.tester(t), "SEC", bob.ID, "viewer"); err != nil {
+		t.Fatal(err)
+	}
+
+	subscribe(t, push, bob.ID, "bob")
+	subscribe(t, push, eve.ID, "eve")
+
+	err := push.Deliver(t.Context(), domain.IssueNotification{
+		Kind: domain.NotifyAssigned, Actor: ada.ID, Recipients: []domain.UserID{bob.ID, eve.ID}, Project: "SEC", Issue: 1, Title: "x",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := sender.sent[endpoint("bob")]; !ok {
+		t.Error("member bob was not notified")
+	}
+
+	if _, ok := sender.sent[endpoint("eve")]; ok {
+		t.Error("eve was notified about a project they cannot see")
 	}
 }
 

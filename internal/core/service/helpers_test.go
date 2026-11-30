@@ -20,6 +20,12 @@ var testNow = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 // testActor acts in tests that do not care who made a change.
 var testActor = domain.UserID(uuid.MustParse("00000000-0000-0000-0000-0000000000ac"))
 
+// testPerson is the person testActor identifies; tester adds them to a
+// fixture.
+var testPerson = domain.User{
+	ID: testActor, Issuer: "iss", Subject: "tester", DisplayName: "Tester", CreatedAt: testNow, LastLoginAt: testNow,
+}
+
 // fixture wires all services to one fresh in-memory store.
 type fixture struct {
 	repos       service.Repositories
@@ -95,6 +101,7 @@ func newFixture(t *testing.T) *fixture {
 	repos := service.Repositories{
 		Tx:                store,
 		Projects:          memory.NewProjectRepository(store),
+		ProjectMembers:    memory.NewProjectMemberRepository(store),
 		Issues:            memory.NewIssueRepository(store),
 		Tags:              memory.NewTagRepository(store),
 		Comments:          memory.NewCommentRepository(store),
@@ -152,10 +159,24 @@ func (f *fixture) addUser(t *testing.T, name string) domain.User {
 	return u
 }
 
+// tester returns testPerson, adding them to the store on first use (project
+// creators become members, so they must exist).
+func (f *fixture) tester(t *testing.T) domain.User {
+	t.Helper()
+
+	if _, err := f.repos.Users.Get(t.Context(), testActor); errors.Is(err, domain.ErrUserNotFound) {
+		if err := f.repos.Users.Create(t.Context(), testPerson); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return testPerson
+}
+
 func (f *fixture) addProject(t *testing.T, key, name string) domain.Project {
 	t.Helper()
 
-	p, err := f.projects.Create(t.Context(), testActor, port.CreateProjectInput{Key: key, Name: name})
+	p, err := f.projects.Create(t.Context(), f.tester(t), port.CreateProjectInput{Key: key, Name: name})
 	if err != nil {
 		t.Fatalf("create project %s: %v", key, err)
 	}

@@ -27,6 +27,8 @@ type fakeIDP struct {
 	callback string
 	// groups are asserted for the signed-in person; testAdminGroup makes them an admin.
 	groups []string
+	// subject is who signs in; "ada" when empty.
+	subject string
 }
 
 // testAdminGroup is the identity provider group of admins in tests.
@@ -41,8 +43,14 @@ func (f *fakeIDP) Exchange(_ context.Context, code, _, _ string) (domain.Identit
 		return domain.Identity{}, "", errors.New("invalid grant")
 	}
 
+	if f.subject == "" || f.subject == "ada" {
+		return domain.Identity{
+			Issuer: "https://idp.example", Subject: "ada", Email: "ada@example.com", DisplayName: "Ada", Groups: f.groups,
+		}, "id-token", nil
+	}
+
 	return domain.Identity{
-		Issuer: "https://idp.example", Subject: "ada", Email: "ada@example.com", DisplayName: "Ada", Groups: f.groups,
+		Issuer: "https://idp.example", Subject: f.subject, Email: f.subject + "@example.com", DisplayName: f.subject, Groups: f.groups,
 	}, "id-token", nil
 }
 
@@ -74,6 +82,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	repos := service.Repositories{
 		Tx:                store,
 		Projects:          memory.NewProjectRepository(store),
+		ProjectMembers:    memory.NewProjectMemberRepository(store),
 		Issues:            memory.NewIssueRepository(store),
 		Tags:              memory.NewTagRepository(store),
 		Comments:          memory.NewCommentRepository(store),

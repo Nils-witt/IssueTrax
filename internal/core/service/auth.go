@@ -154,31 +154,41 @@ func (s *AuthService) upsertUser(ctx context.Context, ident domain.Identity) (do
 	return user, nil
 }
 
-// Authenticate resolves a session token to its user.
-func (s *AuthService) Authenticate(ctx context.Context, token string) (domain.User, error) {
+// Authenticate resolves a session token to its user and what they may do:
+// everything for admins, otherwise what their project roles allow.
+func (s *AuthService) Authenticate(ctx context.Context, token string) (domain.User, domain.Grant, error) {
 	if token == "" {
-		return domain.User{}, domain.ErrNoSession
+		return domain.User{}, domain.Grant{}, domain.ErrNoSession
 	}
 
 	session, err := s.repos.Sessions.Get(ctx, hashToken(token))
 	if err != nil {
-		return domain.User{}, fmt.Errorf("get session: %w", err)
+		return domain.User{}, domain.Grant{}, fmt.Errorf("get session: %w", err)
 	}
 
 	if session.Expired(s.opts.now()) {
-		return domain.User{}, domain.ErrNoSession
+		return domain.User{}, domain.Grant{}, domain.ErrNoSession
 	}
 
 	user, err := s.repos.Users.Get(ctx, session.UserID)
 	if errors.Is(err, domain.ErrUserNotFound) {
-		return domain.User{}, domain.ErrNoSession
+		return domain.User{}, domain.Grant{}, domain.ErrNoSession
 	}
 
 	if err != nil {
-		return domain.User{}, fmt.Errorf("get session user: %w", err)
+		return domain.User{}, domain.Grant{}, fmt.Errorf("get session user: %w", err)
 	}
 
-	return user, nil
+	if user.Admin {
+		return user, domain.FullGrant(), nil
+	}
+
+	roles, err := s.repos.ProjectMembers.EffectiveRoles(ctx, user.ID)
+	if err != nil {
+		return domain.User{}, domain.Grant{}, fmt.Errorf("get project roles: %w", err)
+	}
+
+	return user, domain.PersonGrant(roles), nil
 }
 
 // AuthenticateAPIKey resolves an API key token to its service account and

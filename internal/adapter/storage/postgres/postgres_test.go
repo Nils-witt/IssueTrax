@@ -125,6 +125,7 @@ func repositories(db *postgres.DB) service.Repositories {
 	return service.Repositories{
 		Tx:                db,
 		Projects:          postgres.NewProjectRepository(db),
+		ProjectMembers:    postgres.NewProjectMemberRepository(db),
 		Issues:            postgres.NewIssueRepository(db),
 		Tags:              postgres.NewTagRepository(db),
 		Comments:          postgres.NewCommentRepository(db),
@@ -183,7 +184,7 @@ func TestConcurrentIssueCreation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := service.NewProjectService(repos).Create(ctx, user.ID, port.CreateProjectInput{Key: "TRAX", Name: "IssueTrax"}); err != nil {
+	if _, err := service.NewProjectService(repos).Create(ctx, user, port.CreateProjectInput{Key: "TRAX", Name: "IssueTrax"}); err != nil {
 		t.Fatal(err)
 	}
 

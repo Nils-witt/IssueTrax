@@ -46,17 +46,13 @@ func (h *Handler) sessionOnly(next func(http.ResponseWriter, *http.Request, doma
 	})
 }
 
-// authenticate returns the caller and what it may do: everything for people
-// with a session, the key's grant for service accounts.
+// authenticate returns the caller and what it may do: for people with a
+// session what their project roles allow (everything for admins), the key's
+// grant for service accounts.
 func (h *Handler) authenticate(r *http.Request) (domain.User, domain.Grant, error) {
 	header := r.Header.Get("Authorization")
 	if header == "" {
-		user, err := h.auth.Authenticate(r.Context(), h.cookies.sessionToken(r))
-		if err != nil {
-			return domain.User{}, domain.Grant{}, err
-		}
-
-		return user, domain.FullGrant(), nil
+		return h.auth.Authenticate(r.Context(), h.cookies.sessionToken(r))
 	}
 
 	scheme, token, ok := strings.Cut(header, " ")
@@ -154,7 +150,7 @@ type meResponse struct {
 	// SPA shows admin pages (audit log) only to them.
 	Admin bool `json:"admin"`
 	// Grant is what a service account's API key may do; absent for people,
-	// who may do everything.
+	// whose access follows their project roles (see projectResponse.Role).
 	Grant *grantResponse `json:"grant,omitempty"`
 }
 

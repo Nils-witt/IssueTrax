@@ -29,7 +29,7 @@ func TestServicesAnnounceCommittedChanges(t *testing.T) {
 		{
 			name: "update project (lower-case key)",
 			do: func() error {
-				_, err := f.projects.Update(ctx, ada.ID, "trax", port.UpdateProjectInput{Name: new("Renamed")})
+				_, err := f.projects.Update(ctx, ada, "trax", port.UpdateProjectInput{Name: new("Renamed")})
 				return err
 			},
 			want: domain.Change{Kind: domain.ChangeProject, Project: "TRAX"},

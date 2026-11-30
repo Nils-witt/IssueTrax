@@ -62,9 +62,9 @@ func grantOf(r *http.Request) domain.Grant {
 
 // scoped is like authed but also requires every one of scopes. When the
 // route has a {key} project path value, the caller must also reach that
-// project; otherwise it is answered as not found, so keys do not learn
-// which projects exist. People signed in through the identity provider
-// hold every scope.
+// project; otherwise it is answered as not found, so callers do not learn
+// which projects exist. People hold every scope, but in each project only
+// what their role there allows (else 403 project_role_required).
 func (h *Handler) scoped(next func(http.ResponseWriter, *http.Request, domain.User), scopes ...domain.Scope) http.Handler {
 	return h.authed(func(w http.ResponseWriter, r *http.Request, user domain.User) {
 		g := grantOf(r)
@@ -84,9 +84,20 @@ func (h *Handler) scoped(next func(http.ResponseWriter, *http.Request, domain.Us
 			return
 		}
 
-		if key := r.PathValue("key"); key != "" && !g.AllowsProject(domain.NormalizeProjectKey(key)) {
-			h.writeDomainError(w, r, domain.ErrProjectNotFound)
-			return
+		if key := r.PathValue("key"); key != "" {
+			project := domain.NormalizeProjectKey(key)
+
+			if !g.AllowsProject(project) {
+				h.writeDomainError(w, r, domain.ErrProjectNotFound)
+				return
+			}
+
+			for _, s := range scopes {
+				if !g.RoleAllows(s, project) {
+					h.writeDomainError(w, r, domain.ErrProjectRoleRequired)
+					return
+				}
+			}
 		}
 
 		next(w, r, user)

@@ -28,8 +28,8 @@ info:
     account's grant (`PUT /api/service-accounts/{id}/grant`) and the key's
     own grant, set when the key is created (omitted: whatever the account
     may do). A new service account is granted nothing. `GET /api/me` shows
-    the key's effective `grant`. People signed in through the identity
-    provider are never limited.
+    the key's effective `grant`. People are limited by their project roles
+    instead (see below), never by scopes.
 
     | Scope | Allows |
     | --- | --- |
@@ -57,6 +57,22 @@ info:
     `total`), and their changes are not sent over `/api/events`. Such a key
     cannot create projects (`insufficient_scope`). `/api/events` only sends
     changes the key may read.
+
+    **Project roles.** Each person has a role in every project: `none`
+    (cannot see it), `viewer` (reads issues, tags, comments and
+    attachments), `editor` (also creates and changes issues, comments and
+    attachments) or `maintainer` (also changes the project, renames and
+    recolors its tags and manages its members). Their role is the higher of
+    the project's `defaultRole` (`none`, `viewer` or `editor`; `editor` for
+    new projects) and their membership role (`/api/projects/{key}/members`).
+    Whoever creates a project becomes its maintainer; admins are maintainers
+    everywhere. Projects with role `none` behave as for a key without
+    access: `404` `project_not_found` and left out of lists and
+    `/api/events`. An action the role does not allow answers `403` with code
+    `project_role_required`. Every project response carries the caller's
+    `role`. Only people change roles: keys get `session_required`, even with
+    `projects:write`. Service accounts cannot be members; their grants
+    decide what they may do.
 
     **Admins and the audit log.** People whose identity provider `groups`
     claim contained the group configured as `ISSUETRAX_OIDC_ADMIN_GROUP` at
@@ -442,6 +458,68 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "422": { $ref: "#/components/responses/Validation" }
+
+  /api/projects/{key}/members:
+    parameters:
+      - $ref: "#/components/parameters/ProjectKey"
+    get:
+      tags: [projects]
+      summary: List the project's members
+      description: >-
+        People with a role in the project beyond its default role, ordered by
+        display name. Readable by everyone who can see the project.
+      responses:
+        "200":
+          description: Members.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ProjectMember" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/projects/{key}/members/{userId}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectKey"
+      - name: userId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [projects]
+      summary: Set a person's role in the project
+      description: >-
+        Adds the person as a member or changes their role. Needs the
+        maintainer role (`projects:write`) and a signed-in person. Service
+        accounts cannot be members (`422`, field `userId`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetProjectMember" }
+      responses:
+        "200":
+          description: The membership.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectMember" }
+        "400": { $ref: "#/components/responses/InvalidJSON" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Validation" }
+    delete:
+      tags: [projects]
+      summary: Remove a member
+      description: >-
+        The person keeps the project's default role. Removing someone who is
+        not a member succeeds. Needs the maintainer role and a signed-in person.
+      responses:
+        "204": { description: Removed (or was not a member). }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /api/projects/{key}/tags:
     parameters:
@@ -1794,7 +1872,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Forbidden:
-      description: "`not_comment_author` (the comment belongs to someone else), `not_attachment_uploader` (someone else uploaded the attachment), `insufficient_scope` (the API key lacks a scope) or `cross_origin_rejected`."
+      description: "`not_comment_author` (the comment belongs to someone else), `not_attachment_uploader` (someone else uploaded the attachment), `insufficient_scope` (the API key lacks a scope), `project_role_required` (the person's project role does not allow it), `session_required` (only people may change project roles) or `cross_origin_rejected`."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -1906,6 +1984,7 @@ components:
         - auth.logout
         - project.create
         - project.update
+        - project.member
         - issue.create
         - issue.update
         - tag.update
@@ -2108,16 +2187,52 @@ components:
           $ref: "#/components/schemas/Grant"
           description: Optional; narrows the key. Omitted, the key may do whatever its account may do.
 
+    ProjectRole:
+      type: string
+      enum: [none, viewer, editor, maintainer]
+      description: What a person may do in a project; each role includes the ones before it.
+
+    DefaultProjectRole:
+      type: string
+      enum: [none, viewer, editor]
+      description: The role of every signed-in person who is not a member.
+
     Project:
       type: object
-      required: [id, key, name, description, createdAt, updatedAt]
+      required: [id, key, name, description, defaultRole, role, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         key: { type: string, pattern: "^[A-Z][A-Z0-9]{1,9}$", example: TRAX }
         name: { type: string, maxLength: 100 }
         description: { type: string, description: Markdown }
+        defaultRole: { $ref: "#/components/schemas/DefaultProjectRole" }
+        role:
+          allOf: [{ $ref: "#/components/schemas/ProjectRole" }]
+          description: >-
+            What the caller may do in the project. For API keys it is derived
+            from the scopes: `projects:write` maintainer, `issues:write`
+            editor, a read scope viewer.
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+
+    ProjectMember:
+      type: object
+      required: [user, role, createdAt]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        role:
+          type: string
+          enum: [viewer, editor, maintainer]
+        createdAt: { type: string, format: date-time, description: When the person became a member. }
+
+    SetProjectMember:
+      type: object
+      required: [role]
+      additionalProperties: false
+      properties:
+        role:
+          type: string
+          enum: [viewer, editor, maintainer]
 
     CreateProject:
       type: object
@@ -2130,6 +2245,9 @@ components:
           example: trax
         name: { type: string, minLength: 1, maxLength: 100, description: Unique ignoring case. }
         description: { type: string, description: Markdown, at most 256 KiB. }
+        defaultRole:
+          allOf: [{ $ref: "#/components/schemas/DefaultProjectRole" }]
+          description: Defaults to `editor`.
 
     UpdateProject:
       type: object
@@ -2137,6 +2255,9 @@ components:
       properties:
         name: { type: string, minLength: 1, maxLength: 100 }
         description: { type: string }
+        defaultRole:
+          allOf: [{ $ref: "#/components/schemas/DefaultProjectRole" }]
+          description: Only people may change it (`session_required` for API keys).
 
     Tag:
       type: object

@@ -307,6 +307,14 @@ type Project struct {
 	NextIssueNumber int64
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	DefaultRole     string
+}
+
+type ProjectMember struct {
+	ProjectID uuid.UUID
+	UserID    uuid.UUID
+	Role      string
+	CreatedAt time.Time
 }
 
 type PushSubscription struct {

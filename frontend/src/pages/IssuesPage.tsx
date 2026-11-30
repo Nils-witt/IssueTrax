@@ -37,6 +37,7 @@ import { StorageItemPicker } from '../components/StorageItemPicker';
 import { TagPicker } from '../components/TagPicker';
 import { UserPicker } from '../components/UserPicker';
 import { tagChipSx } from '../lib/tagColor';
+import { useProjectPermissions } from '../lib/projectRole';
 import { IssueBulkBar } from './IssueBulkBar';
 
 // The page's URL query uses the API's parameter names, so a filtered view
@@ -60,6 +61,7 @@ export function IssuesPage() {
   // the filters drops whatever is no longer shown.
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const selected = items.filter((i) => selectedIds.has(i.id));
+  const { canEdit } = useProjectPermissions(key);
 
   return (
     <>
@@ -68,26 +70,30 @@ export function IssuesPage() {
       <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', alignItems: 'flex-start', mb: 2 }}>
         {/* Listed issues name their linked items, so a filtered item has a name to show. */}
         <FilterBar projectKey={key} knownItems={items.flatMap((i) => i.storageItems)} />
-        <Button variant="contained" href={`/p/${key}/issues/new`} startIcon={<AddIcon />} sx={{ flexShrink: 0 }}>
-          {t('issues.new')}
-        </Button>
+        {canEdit && (
+          <Button variant="contained" href={`/p/${key}/issues/new`} startIcon={<AddIcon />} sx={{ flexShrink: 0 }}>
+            {t('issues.new')}
+          </Button>
+        )}
       </Stack>
 
       <ErrorMessage error={issues.error} />
       {issues.isPending && <Loading />}
       {issues.isSuccess && (
         <Stack spacing={2}>
-          <IssueBulkBar
-            projectKey={key}
-            issues={items}
-            selected={selected}
-            total={total}
-            onSelectAll={(all) => setSelectedIds(new Set(all ? items.map((i) => i.id) : []))}
-          />
+          {canEdit && (
+            <IssueBulkBar
+              projectKey={key}
+              issues={items}
+              selected={selected}
+              total={total}
+              onSelectAll={(all) => setSelectedIds(new Set(all ? items.map((i) => i.id) : []))}
+            />
+          )}
           {items.length === 0 ? (
             <Typography>{t('issues.empty')}</Typography>
           ) : (
-            <IssueTable issues={items} selectedIds={selectedIds} onSelectedChange={setSelectedIds} />
+            <IssueTable issues={items} selectable={canEdit} selectedIds={selectedIds} onSelectedChange={setSelectedIds} />
           )}
           {issues.hasNextPage && (
             <Box>
@@ -107,11 +113,13 @@ const wide = { display: { xs: 'none', md: 'flex' } } as const;
 
 interface IssueTableProps {
   issues: Issue[];
+  /** Shows a checkbox per issue for bulk changes. */
+  selectable: boolean;
   selectedIds: ReadonlySet<string>;
   onSelectedChange: (ids: ReadonlySet<string>) => void;
 }
 
-function IssueTable({ issues, selectedIds, onSelectedChange }: IssueTableProps) {
+function IssueTable({ issues, selectable, selectedIds, onSelectedChange }: IssueTableProps) {
   const { t } = useTranslation();
   // Row last toggled without Shift, the anchor of Shift+click ranges.
   const anchor = useRef<number | null>(null);
@@ -133,12 +141,14 @@ function IssueTable({ issues, selectedIds, onSelectedChange }: IssueTableProps) 
       <List disablePadding>
         {issues.map((i, index) => (
           <ListItem key={i.id} disablePadding divider={index < issues.length - 1}>
-            <Checkbox
-              checked={selectedIds.has(i.id)}
-              onClick={(e) => toggle(index, (e.target as HTMLInputElement).checked, e.shiftKey)}
-              sx={{ ml: 1 }}
-              slotProps={{ input: { 'aria-label': t('bulk.select', { key: i.key }) } }}
-            />
+            {selectable && (
+              <Checkbox
+                checked={selectedIds.has(i.id)}
+                onClick={(e) => toggle(index, (e.target as HTMLInputElement).checked, e.shiftKey)}
+                sx={{ ml: 1 }}
+                slotProps={{ input: { 'aria-label': t('bulk.select', { key: i.key }) } }}
+              />
+            )}
             <ListItemButton
               selected={selectedIds.has(i.id)}
               href={`/p/${i.projectKey}/issues/${i.number}`}

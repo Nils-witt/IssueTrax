@@ -31,8 +31,10 @@ type AuthService interface {
 	// The returned token identifies the session (store it in a cookie).
 	// Failures wrap domain.ErrLoginFailed.
 	CompleteLogin(ctx context.Context, saved LoginState, returnedState, code string) (token string, user domain.User, err error)
-	// Authenticate resolves a session token to its user or returns domain.ErrNoSession.
-	Authenticate(ctx context.Context, token string) (domain.User, error)
+	// Authenticate resolves a session token to its user and what they may
+	// do (domain.FullGrant for admins, else domain.PersonGrant of their
+	// project roles) or returns domain.ErrNoSession.
+	Authenticate(ctx context.Context, token string) (domain.User, domain.Grant, error)
 	// AuthenticateAPIKey resolves an API key token to its service account
 	// and what the key may do (the account's grant narrowed by the key's),
 	// or returns domain.ErrInvalidAPIKey.

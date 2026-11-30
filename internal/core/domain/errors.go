@@ -35,13 +35,16 @@ const (
 	CodeTagNotFound      = "tag_not_found"
 	CodeUserNotFound     = "user_not_found"
 	CodeCommentNotFound  = "comment_not_found"
-	CodeProjectKeyTaken  = "project_key_taken"
-	CodeProjectNameTaken = "project_name_taken"
-	CodeTagNameTaken     = "tag_name_taken"
-	CodeIssueArchived    = "issue_archived"
-	CodeUnauthenticated  = "unauthenticated"
-	CodeLoginFailed      = "login_failed"
-	CodeNotCommentAuthor = "not_comment_author"
+	// CodeProjectMemberNotFound is used by repositories only; removing a
+	// non-member succeeds.
+	CodeProjectMemberNotFound = "project_member_not_found"
+	CodeProjectKeyTaken       = "project_key_taken"
+	CodeProjectNameTaken      = "project_name_taken"
+	CodeTagNameTaken          = "tag_name_taken"
+	CodeIssueArchived         = "issue_archived"
+	CodeUnauthenticated       = "unauthenticated"
+	CodeLoginFailed           = "login_failed"
+	CodeNotCommentAuthor      = "not_comment_author"
 
 	CodeAttachmentNotFound    = "attachment_not_found"
 	CodeNotAttachmentUploader = "not_attachment_uploader"
@@ -79,6 +82,7 @@ const (
 	CodeSessionRequired         = "session_required"
 	CodeAdminRequired           = "admin_required"
 	CodeInsufficientScope       = "insufficient_scope"
+	CodeProjectRoleRequired     = "project_role_required"
 	CodePushDisabled            = "push_disabled"
 )
 
@@ -127,18 +131,19 @@ func (e *Error) Unwrap() error { return e.kind }
 
 // Predefined errors. Compare with errors.Is; they also match their kind.
 var (
-	ErrProjectNotFound  = &Error{kind: ErrNotFound, Code: CodeProjectNotFound, Message: "project not found"}
-	ErrIssueNotFound    = &Error{kind: ErrNotFound, Code: CodeIssueNotFound, Message: "issue not found"}
-	ErrTagNotFound      = &Error{kind: ErrNotFound, Code: CodeTagNotFound, Message: "tag not found"}
-	ErrUserNotFound     = &Error{kind: ErrNotFound, Code: CodeUserNotFound, Message: "user not found"}
-	ErrCommentNotFound  = &Error{kind: ErrNotFound, Code: CodeCommentNotFound, Message: "comment not found"}
-	ErrProjectKeyTaken  = &Error{kind: ErrConflict, Code: CodeProjectKeyTaken, Message: "project key is already taken"}
-	ErrProjectNameTaken = &Error{kind: ErrConflict, Code: CodeProjectNameTaken, Message: "project name is already taken"}
-	ErrTagNameTaken     = &Error{kind: ErrConflict, Code: CodeTagNameTaken, Message: "tag name is already taken"}
-	ErrArchived         = &Error{kind: ErrIssueArchived, Code: CodeIssueArchived, Message: "archived issues can only change their status"}
-	ErrNoSession        = &Error{kind: ErrUnauthenticated, Code: CodeUnauthenticated, Message: "authentication required"}
-	ErrLoginFailed      = &Error{kind: ErrUnauthenticated, Code: CodeLoginFailed, Message: "sign-in failed"}
-	ErrNotCommentAuthor = &Error{kind: ErrForbidden, Code: CodeNotCommentAuthor, Message: "only the author can change a comment"}
+	ErrProjectNotFound       = &Error{kind: ErrNotFound, Code: CodeProjectNotFound, Message: "project not found"}
+	ErrIssueNotFound         = &Error{kind: ErrNotFound, Code: CodeIssueNotFound, Message: "issue not found"}
+	ErrTagNotFound           = &Error{kind: ErrNotFound, Code: CodeTagNotFound, Message: "tag not found"}
+	ErrUserNotFound          = &Error{kind: ErrNotFound, Code: CodeUserNotFound, Message: "user not found"}
+	ErrCommentNotFound       = &Error{kind: ErrNotFound, Code: CodeCommentNotFound, Message: "comment not found"}
+	ErrProjectMemberNotFound = &Error{kind: ErrNotFound, Code: CodeProjectMemberNotFound, Message: "project member not found"}
+	ErrProjectKeyTaken       = &Error{kind: ErrConflict, Code: CodeProjectKeyTaken, Message: "project key is already taken"}
+	ErrProjectNameTaken      = &Error{kind: ErrConflict, Code: CodeProjectNameTaken, Message: "project name is already taken"}
+	ErrTagNameTaken          = &Error{kind: ErrConflict, Code: CodeTagNameTaken, Message: "tag name is already taken"}
+	ErrArchived              = &Error{kind: ErrIssueArchived, Code: CodeIssueArchived, Message: "archived issues can only change their status"}
+	ErrNoSession             = &Error{kind: ErrUnauthenticated, Code: CodeUnauthenticated, Message: "authentication required"}
+	ErrLoginFailed           = &Error{kind: ErrUnauthenticated, Code: CodeLoginFailed, Message: "sign-in failed"}
+	ErrNotCommentAuthor      = &Error{kind: ErrForbidden, Code: CodeNotCommentAuthor, Message: "only the author can change a comment"}
 
 	ErrAttachmentNotFound    = &Error{kind: ErrNotFound, Code: CodeAttachmentNotFound, Message: "attachment not found"}
 	ErrNotAttachmentUploader = &Error{kind: ErrForbidden, Code: CodeNotAttachmentUploader, Message: "only the uploader can delete an attachment"}
@@ -214,7 +219,12 @@ var (
 	ErrAdminRequired     = &Error{kind: ErrForbidden, Code: CodeAdminRequired, Message: "this action requires an administrator"}
 	// ErrInsufficientScope means an API key lacks the scope an action needs.
 	ErrInsufficientScope = &Error{kind: ErrForbidden, Code: CodeInsufficientScope, Message: "the api key is not granted this action"}
-	ErrPushDisabled      = &Error{kind: ErrConflict, Code: CodePushDisabled, Message: "push notifications are not configured on this server"}
+	// ErrProjectRoleRequired means a person's role in a project does not
+	// allow an action (e.g. a viewer editing an issue).
+	ErrProjectRoleRequired = &Error{
+		kind: ErrForbidden, Code: CodeProjectRoleRequired, Message: "your role in this project does not allow this action",
+	}
+	ErrPushDisabled = &Error{kind: ErrConflict, Code: CodePushDisabled, Message: "push notifications are not configured on this server"}
 )
 
 // NewValidationError returns an ErrInvalid error for the given field codes.

@@ -22,6 +22,7 @@ import { formatBytes } from '../lib/format';
 import { DateTime } from './DateTime';
 import { ErrorMessage } from './ErrorMessage';
 import { Loading } from './Loading';
+import { useProjectPermissions } from '../lib/projectRole';
 
 /** Image types the server shows inline, so they get a thumbnail. */
 const previewTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
@@ -39,7 +40,10 @@ export function AttachmentSection({ issue }: { issue: Issue }) {
   const attachments = useAttachments(issue.projectKey, issue.number);
   const upload = useUploadAttachment(issue.projectKey, issue.number);
   const me = useMe();
+  const { canEdit } = useProjectPermissions(issue.projectKey);
   const archived = issue.status === 'archived';
+  // Archived issues and viewers only read.
+  const readOnly = archived || !canEdit;
   const input = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState<string | null>(null);
   const [failures, setFailures] = useState<Failure[]>([]);
@@ -83,9 +87,9 @@ export function AttachmentSection({ issue }: { issue: Issue }) {
     if (files.length > 0) void uploadFiles(files);
   }
 
-  const canUpload = !archived && uploading === null;
+  const canUpload = !readOnly && uploading === null;
 
-  const dropHandlers = archived
+  const dropHandlers = readOnly
     ? {}
     : {
         onDragOver: (e: DragEvent) => {
@@ -110,7 +114,7 @@ export function AttachmentSection({ issue }: { issue: Issue }) {
         <Typography id="attachments-title" variant="overline" component="h3" color="text.secondary" sx={{ lineHeight: 2 }}>
           {attachments.data ? t('attachments.count', { count: attachments.data.length }) : t('attachments.title')}
         </Typography>
-        {!archived && (
+        {!readOnly && (
           <>
             <input ref={input} type="file" multiple hidden onChange={onPick} aria-hidden tabIndex={-1} />
             <Button size="small" startIcon={<AttachFileIcon />} onClick={() => input.current?.click()} loading={uploading !== null} disabled={!canUpload}>
@@ -134,11 +138,11 @@ export function AttachmentSection({ issue }: { issue: Issue }) {
       >
         {attachments.data?.length === 0 && (
           <Typography color="text.secondary" sx={{ px: 2, py: 1.5 }}>
-            {archived ? t('attachments.empty') : t('attachments.emptyDrop')}
+            {readOnly ? t('attachments.empty') : t('attachments.emptyDrop')}
           </Typography>
         )}
         {attachments.data?.map((a, i) => (
-          <AttachmentItem key={a.id} issue={issue} attachment={a} divider={i > 0} deletable={!archived && a.uploader.id === me.data?.id} />
+          <AttachmentItem key={a.id} issue={issue} attachment={a} divider={i > 0} deletable={!readOnly && a.uploader.id === me.data?.id} />
         ))}
         {uploading !== null && (
           <Typography variant="body2" color="text.secondary" role="status" sx={{ px: 2, py: 1, borderTop: 1, borderColor: 'divider' }}>

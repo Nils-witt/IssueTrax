@@ -12,7 +12,9 @@ import { useParam } from '../app/params';
 import { ProjectNav } from '../app/ProjectNav';
 import { ErrorMessage } from '../components/ErrorMessage';
 import { MarkdownEditor } from '../components/MarkdownEditor';
+import { ProjectMembers } from '../components/ProjectMembers';
 import { fieldErrorText } from '../lib/errors';
+import { useProjectPermissions } from '../lib/projectRole';
 import { tagChipSx } from '../lib/tagColor';
 
 export function ProjectSettingsPage() {
@@ -20,6 +22,7 @@ export function ProjectSettingsPage() {
   const key = useParam('key');
   const project = useProject(key);
   const tags = useTags(key);
+  const { canMaintain } = useProjectPermissions(key);
 
   return (
     <>
@@ -27,7 +30,18 @@ export function ProjectSettingsPage() {
       <Typography variant="h5" component="h2" sx={{ mb: 3 }}>
         {t('projects.settingsTitle')}
       </Typography>
-      {project.data && <ProjectForm key={project.data.updatedAt} project={project.data} />}
+      {project.data && !canMaintain && (
+        <Alert severity="info" sx={{ mb: 3, maxWidth: '44rem' }}>
+          {t('projects.readOnly')}
+        </Alert>
+      )}
+      {project.data && <ProjectForm key={project.data.updatedAt} project={project.data} disabled={!canMaintain} />}
+
+      {project.data && (
+        <Stack sx={{ mt: 5 }}>
+          <ProjectMembers project={project.data} canMaintain={canMaintain} />
+        </Stack>
+      )}
 
       <Typography variant="h5" component="h2" sx={{ mt: 5, mb: 2 }}>
         {t('issues.tags')}
@@ -36,14 +50,14 @@ export function ProjectSettingsPage() {
       {tags.data && tags.data.length === 0 && <Typography color="text.secondary">{t('tags.none')}</Typography>}
       <Stack component="ul" spacing={1.5} sx={{ listStyle: 'none', p: 0, m: 0 }}>
         {tags.data?.map((tag) => (
-          <TagRow key={`${tag.id}:${tag.name}:${tag.color}`} projectKey={key} tag={tag} />
+          <TagRow key={`${tag.id}:${tag.name}:${tag.color}`} projectKey={key} tag={tag} disabled={!canMaintain} />
         ))}
       </Stack>
     </>
   );
 }
 
-function ProjectForm({ project }: { project: Project }) {
+function ProjectForm({ project, disabled }: { project: Project; disabled: boolean }) {
   const { t } = useTranslation();
   const update = useUpdateProject(project.key);
   const [name, setName] = useState(project.name);
@@ -62,6 +76,7 @@ function ProjectForm({ project }: { project: Project }) {
       <TextField
         id="name"
         label={t('projects.name')}
+        disabled={disabled}
         value={name}
         onChange={(e) => setName(e.target.value)}
         required
@@ -78,7 +93,7 @@ function ProjectForm({ project }: { project: Project }) {
       />
       <ErrorMessage error={update.error} />
       <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-        <Button type="submit" variant="contained" loading={update.isPending}>
+        <Button type="submit" variant="contained" loading={update.isPending} disabled={disabled}>
           {t('app.save')}
         </Button>
         {update.isSuccess && (
@@ -91,7 +106,7 @@ function ProjectForm({ project }: { project: Project }) {
   );
 }
 
-function TagRow({ projectKey, tag }: { projectKey: string; tag: Tag }) {
+function TagRow({ projectKey, tag, disabled }: { projectKey: string; tag: Tag; disabled: boolean }) {
   const { t } = useTranslation();
   const update = useUpdateTag(projectKey);
   const [name, setName] = useState(tag.name);
@@ -116,6 +131,7 @@ function TagRow({ projectKey, tag }: { projectKey: string; tag: Tag }) {
         <TextField
           size="small"
           value={name}
+          disabled={disabled}
           onChange={(e) => setName(e.target.value)}
           error={!!nameError}
           helperText={nameError}
@@ -125,6 +141,7 @@ function TagRow({ projectKey, tag }: { projectKey: string; tag: Tag }) {
           size="small"
           type="color"
           value={color}
+          disabled={disabled}
           onChange={(e) => setColor(e.target.value)}
           error={!!colorError}
           helperText={colorError}
@@ -132,7 +149,7 @@ function TagRow({ projectKey, tag }: { projectKey: string; tag: Tag }) {
           slotProps={{ htmlInput: { 'aria-label': t('tags.color'), style: { padding: 4, height: 32, cursor: 'pointer' } } }}
         />
         <Chip label={name || tag.name} sx={[{ mt: 0.5 }, tagChipSx(color)].flat()} />
-        <Button type="submit" variant="outlined" loading={update.isPending} disabled={!changed}>
+        <Button type="submit" variant="outlined" loading={update.isPending} disabled={disabled || !changed}>
           {t('app.save')}
         </Button>
         <ErrorMessage error={update.error && !nameError && !colorError ? update.error : null} />

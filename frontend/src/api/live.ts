@@ -28,6 +28,7 @@ function applyChange(qc: QueryClient, ev: ChangeEvent): void {
     case 'project':
       invalidate(keys.projects);
       invalidate(keys.project(key));
+      invalidate(keys.members(key));
       break;
     case 'tags':
       invalidate(keys.tags(key));

@@ -84,7 +84,8 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request, _ domain.User) 
 
 // streamChanges writes the changes grant may hear about to conn until it
 // should close, and says with which status. Re-authentication also picks up
-// changed grants.
+// changed grants; for people it also happens on a project change they may
+// not hear about yet, since that may be a new project or new membership.
 func (h *Handler) streamChanges(
 	ctx context.Context, r *http.Request, conn *websocket.Conn, changes <-chan domain.Change, grant domain.Grant,
 ) (websocket.StatusCode, string) {
@@ -104,13 +105,12 @@ func (h *Handler) streamChanges(
 				return websocket.StatusTryAgainLater, "fell behind"
 			}
 
-			if !grant.AllowsChange(c) {
-				continue
+			g, status, reason, ok := h.deliver(ctx, r, conn, grant, c)
+			if !ok {
+				return status, reason
 			}
 
-			if err := h.writeChange(ctx, conn, c); err != nil {
-				return websocket.StatusInternalError, "write failed"
-			}
+			grant = g
 
 		case <-ping.C:
 			pctx, cancel := context.WithTimeout(ctx, eventsWriteTimeout)
@@ -123,19 +123,57 @@ func (h *Handler) streamChanges(
 			}
 
 		case <-reauth.C:
-			_, g, err := h.authenticate(r)
-			if _, isDomain := errors.AsType[*domain.Error](err); isDomain {
-				return closeUnauthorized, "credentials no longer valid"
-			}
-
-			if err != nil {
-				h.logger.WarnContext(ctx, "websocket re-authentication failed", slog.Any("error", err))
-				return websocket.StatusTryAgainLater, "try again later"
+			g, status, reason, ok := h.reauthenticate(ctx, r)
+			if !ok {
+				return status, reason
 			}
 
 			grant = g
 		}
 	}
+}
+
+// deliver writes c to conn when grant allows it. A person's grant is
+// re-read first when they may not hear about a project change yet, since
+// that may be a new project or a new membership. It returns the grant to
+// use from now on, or how to close the connection.
+func (h *Handler) deliver(
+	ctx context.Context, r *http.Request, conn *websocket.Conn, grant domain.Grant, c domain.Change,
+) (domain.Grant, websocket.StatusCode, string, bool) {
+	if !grant.AllowsChange(c) && c.Kind == domain.ChangeProject && grant.ProjectRoles != nil {
+		g, status, reason, ok := h.reauthenticate(ctx, r)
+		if !ok {
+			return domain.Grant{}, status, reason, false
+		}
+
+		grant = g
+	}
+
+	if !grant.AllowsChange(c) {
+		return grant, 0, "", true
+	}
+
+	if err := h.writeChange(ctx, conn, c); err != nil {
+		return domain.Grant{}, websocket.StatusInternalError, "write failed", false
+	}
+
+	return grant, 0, "", true
+}
+
+// reauthenticate re-checks the credentials of r and returns the caller's
+// current grant, or how to close the connection when that fails.
+func (h *Handler) reauthenticate(ctx context.Context, r *http.Request) (domain.Grant, websocket.StatusCode, string, bool) {
+	_, g, err := h.authenticate(r)
+	if _, isDomain := errors.AsType[*domain.Error](err); isDomain {
+		return domain.Grant{}, closeUnauthorized, "credentials no longer valid", false
+	}
+
+	if err != nil {
+		h.logger.WarnContext(ctx, "websocket re-authentication failed", slog.Any("error", err))
+		return domain.Grant{}, websocket.StatusTryAgainLater, "try again later", false
+	}
+
+	return g, 0, "", true
 }
 
 func (h *Handler) writeChange(ctx context.Context, conn *websocket.Conn, c domain.Change) error {

@@ -18,11 +18,14 @@ type AuditAction string
 
 // Recorded actions.
 const (
-	AuditLogin            AuditAction = "auth.login"
-	AuditLoginFailed      AuditAction = "auth.login_failed"
-	AuditLogout           AuditAction = "auth.logout"
-	AuditProjectCreate    AuditAction = "project.create"
-	AuditProjectUpdate    AuditAction = "project.update"
+	AuditLogin         AuditAction = "auth.login"
+	AuditLoginFailed   AuditAction = "auth.login_failed"
+	AuditLogout        AuditAction = "auth.logout"
+	AuditProjectCreate AuditAction = "project.create"
+	AuditProjectUpdate AuditAction = "project.update"
+	// AuditProjectMember records a person's role in a project being set or
+	// removed.
+	AuditProjectMember    AuditAction = "project.member"
 	AuditIssueCreate      AuditAction = "issue.create"
 	AuditIssueUpdate      AuditAction = "issue.update"
 	AuditTagUpdate        AuditAction = "tag.update"
@@ -62,7 +65,7 @@ const (
 
 // AuditActions lists every recorded action.
 var AuditActions = []AuditAction{
-	AuditLogin, AuditLoginFailed, AuditLogout, AuditProjectCreate, AuditProjectUpdate, AuditIssueCreate,
+	AuditLogin, AuditLoginFailed, AuditLogout, AuditProjectCreate, AuditProjectUpdate, AuditProjectMember, AuditIssueCreate,
 	AuditIssueUpdate, AuditTagUpdate, AuditCommentCreate, AuditCommentUpdate, AuditCommentDelete,
 	AuditAttachmentCreate, AuditAttachmentDelete, AuditStorageCreate, AuditStorageUpdate,
 	AuditStorageItemCreate, AuditStorageItemUpdate, AuditStorageItemDelete, AuditStorageItemRestore,

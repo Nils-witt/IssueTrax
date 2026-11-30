@@ -45,6 +45,7 @@ export const auditActions = [
   'auth.logout',
   'project.create',
   'project.update',
+  'project.member',
   'issue.create',
   'issue.update',
   'tag.update',
@@ -162,13 +163,33 @@ export interface CreateApiKeyInput {
   grant?: Grant;
 }
 
+/** What a person may do in a project; each role includes the ones before it. */
+export const projectRoles = ['none', 'viewer', 'editor', 'maintainer'] as const;
+export type ProjectRole = (typeof projectRoles)[number];
+
+/** Roles a project member can have. */
+export const memberRoles = ['viewer', 'editor', 'maintainer'] as const satisfies readonly ProjectRole[];
+/** Roles a project can give everyone who is not a member. */
+export const defaultRoles = ['none', 'viewer', 'editor'] as const satisfies readonly ProjectRole[];
+
 export interface Project {
   id: string;
   key: string;
   name: string;
   description: string;
+  /** Role of every signed-in person who is not a member. */
+  defaultRole: ProjectRole;
+  /** What the signed-in user may do in the project. */
+  role: ProjectRole;
   createdAt: string;
   updatedAt: string;
+}
+
+/** A person with a role in a project beyond its default role. */
+export interface ProjectMember {
+  user: User;
+  role: ProjectRole;
+  createdAt: string;
 }
 
 export interface Tag {
@@ -593,11 +614,13 @@ export interface CreateProjectInput {
   key: string;
   name: string;
   description?: string;
+  defaultRole?: ProjectRole;
 }
 
 export interface UpdateProjectInput {
   name?: string;
   description?: string;
+  defaultRole?: ProjectRole;
 }
 
 export interface CreateIssueInput {

@@ -34,6 +34,8 @@ var contract = []struct {
 	{name: "Projects/list within access", run: testProjectsListWithinAccess},
 	{name: "Projects/allocate issue numbers", run: testProjectsAllocateIssueNumbers},
 	{name: "Projects/get many", run: testProjectsGetMany},
+	{name: "ProjectMembers/get, put and delete", run: testProjectMembersLifecycle},
+	{name: "ProjectMembers/effective roles", run: testProjectMembersEffectiveRoles},
 	{name: "Issues/create, get and update", run: testIssuesCreateGetAndUpdate},
 	{name: "Issues/not found", run: testIssuesNotFound},
 	{name: "Issues/list filters", run: testIssuesListFilters},
@@ -122,7 +124,7 @@ func project(t *testing.T, r service.Repositories, key, name string) domain.Proj
 
 	p := domain.Project{
 		ID: domain.ProjectID(newID()), Key: domain.ProjectKey(key), Name: name,
-		Description: "about " + name, CreatedAt: now, UpdatedAt: now,
+		Description: "about " + name, DefaultRole: domain.DefaultProjectRole, CreatedAt: now, UpdatedAt: now,
 	}
 	must(t, r.Projects.Create(t.Context(), p))
 
@@ -218,7 +220,7 @@ func testTx(t *testing.T, newRepos NewRepositories) {
 	boom := errors.New("boom")
 
 	err := r.Tx.WithinTx(t.Context(), func(ctx context.Context) error {
-		must(t, r.Projects.Create(ctx, domain.Project{ID: domain.ProjectID(newID()), Key: "ROLL", Name: "rolled back", CreatedAt: now, UpdatedAt: now}))
+		must(t, r.Projects.Create(ctx, domain.Project{ID: domain.ProjectID(newID()), Key: "ROLL", Name: "rolled back", DefaultRole: domain.DefaultProjectRole, CreatedAt: now, UpdatedAt: now}))
 		return boom
 	})
 	wantErr(t, err, boom)
@@ -227,7 +229,7 @@ func testTx(t *testing.T, newRepos NewRepositories) {
 	wantErr(t, err, domain.ErrProjectNotFound)
 
 	err = r.Tx.WithinTx(t.Context(), func(ctx context.Context) error {
-		return r.Projects.Create(ctx, domain.Project{ID: domain.ProjectID(newID()), Key: "KEEP", Name: "kept", CreatedAt: now, UpdatedAt: now})
+		return r.Projects.Create(ctx, domain.Project{ID: domain.ProjectID(newID()), Key: "KEEP", Name: "kept", DefaultRole: domain.DefaultProjectRole, CreatedAt: now, UpdatedAt: now})
 	})
 	must(t, err)
 

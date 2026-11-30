@@ -33,6 +33,9 @@ type Project struct {
 	Key         ProjectKey
 	Name        string
 	Description string
+	// DefaultRole is the role of every signed-in person who is not a
+	// member (see EffectiveProjectRole): none, viewer or editor.
+	DefaultRole ProjectRole
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
@@ -43,6 +46,8 @@ type NewProjectParams struct {
 	Key         string
 	Name        string
 	Description string
+	// DefaultRole defaults to DefaultProjectRole when empty.
+	DefaultRole string
 	Now         time.Time
 }
 
@@ -64,8 +69,13 @@ func NewProject(p NewProjectParams) (Project, error) {
 		Key:         key,
 		Name:        checkRequiredText(f, "name", p.Name, maxProjectNameRunes),
 		Description: checkDescription(f, "description", p.Description),
+		DefaultRole: DefaultProjectRole,
 		CreatedAt:   p.Now,
 		UpdatedAt:   p.Now,
+	}
+
+	if p.DefaultRole != "" {
+		project.DefaultRole = checkDefaultRole(f, p.DefaultRole)
 	}
 
 	if err := f.err(); err != nil {
@@ -79,6 +89,7 @@ func NewProject(p NewProjectParams) (Project, error) {
 type ProjectChanges struct {
 	Name        *string
 	Description *string
+	DefaultRole *string
 }
 
 // Apply validates and applies c. On error p is left unchanged.
@@ -94,15 +105,30 @@ func (p *Project) Apply(c ProjectChanges, now time.Time) error {
 		next.Description = checkDescription(f, "description", *c.Description)
 	}
 
+	if c.DefaultRole != nil {
+		next.DefaultRole = checkDefaultRole(f, *c.DefaultRole)
+	}
+
 	if err := f.err(); err != nil {
 		return err
 	}
 
-	if c.Name != nil || c.Description != nil {
+	if c.Name != nil || c.Description != nil || c.DefaultRole != nil {
 		next.UpdatedAt = now
 	}
 
 	*p = next
 
 	return nil
+}
+
+// checkDefaultRole parses s as a project's default role, reporting
+// "defaultRole" as invalid otherwise.
+func checkDefaultRole(f fieldErrors, s string) ProjectRole {
+	r := ParseProjectRole(s)
+	if !r.ValidDefaultRole() {
+		f.add("defaultRole", FieldInvalid)
+	}
+
+	return r
 }

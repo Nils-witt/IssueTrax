@@ -20,13 +20,17 @@ import { ErrorMessage } from './ErrorMessage';
 import { Loading } from './Loading';
 import { Markdown } from './Markdown';
 import { MarkdownEditor } from './MarkdownEditor';
+import { useProjectPermissions } from '../lib/projectRole';
 
 /** The issue's comments, oldest first, with a form to add one at the end. */
 export function CommentSection({ issue }: { issue: Issue }) {
   const { t } = useTranslation();
   const comments = useComments(issue.projectKey, issue.number);
   const me = useMe();
+  const { canEdit } = useProjectPermissions(issue.projectKey);
   const archived = issue.status === 'archived';
+  // Archived issues and viewers only read.
+  const readOnly = archived || !canEdit;
 
   return (
     <Stack component="section" spacing={2} aria-labelledby="comments-title" sx={{ minWidth: 0 }}>
@@ -38,14 +42,11 @@ export function CommentSection({ issue }: { issue: Issue }) {
       {comments.isPending && <Loading />}
       {comments.data?.length === 0 && <Typography color="text.secondary">{t('comments.empty')}</Typography>}
       {comments.data?.map((c) => (
-        <CommentItem key={c.id} issue={issue} comment={c} editable={!archived && c.author.id === me.data?.id} />
+        <CommentItem key={c.id} issue={issue} comment={c} editable={!readOnly && c.author.id === me.data?.id} />
       ))}
 
-      {archived ? (
-        <Typography color="text.secondary">{t('comments.archived')}</Typography>
-      ) : (
-        <NewComment issue={issue} />
-      )}
+      {archived && <Typography color="text.secondary">{t('comments.archived')}</Typography>}
+      {!readOnly && <NewComment issue={issue} />}
     </Stack>
   );
 }

@@ -176,6 +176,13 @@ func isUniqueViolation(err error, constraint string) bool {
 	return ok && pgErr.Code == "23505" && pgErr.ConstraintName == constraint
 }
 
+// isForeignKeyViolation reports whether err violates the named foreign key.
+func isForeignKeyViolation(err error, constraint string) bool {
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+
+	return ok && pgErr.Code == "23503" && pgErr.ConstraintName == constraint
+}
+
 // pageLimit returns the query limit for a page: one extra row tells whether
 // another page follows. Page sizes are bounded by domain.MaxPageSize.
 // cursorField names the page cursor in validation errors.

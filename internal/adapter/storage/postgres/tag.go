@@ -33,6 +33,8 @@ func (r *TagRepository) ListByProject(ctx context.Context, project domain.Projec
 }
 
 // Get returns the tag with id in project.
+//
+//nolint:dupl // ProjectMemberRepository.Get is the same lookup for another table
 func (r *TagRepository) Get(ctx context.Context, project domain.ProjectID, id domain.TagID) (domain.Tag, error) {
 	row, err := r.db.queries(ctx).GetTag(ctx, sqlc.GetTagParams{ProjectID: uuid.UUID(project), ID: uuid.UUID(id)})
 	if errors.Is(err, pgx.ErrNoRows) {

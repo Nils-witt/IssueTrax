@@ -18,9 +18,11 @@ import (
 type Repositories struct {
 	Tx       port.TxManager
 	Projects port.ProjectRepository
-	Issues   port.IssueRepository
-	Tags     port.TagRepository
-	Comments port.CommentRepository
+	// ProjectMembers stores who may do what in projects.
+	ProjectMembers port.ProjectMemberRepository
+	Issues         port.IssueRepository
+	Tags           port.TagRepository
+	Comments       port.CommentRepository
 	// Attachments stores files attached to issues.
 	Attachments port.AttachmentRepository
 	// Storages stores the physical storage location tree.

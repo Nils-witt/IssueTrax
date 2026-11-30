@@ -11,6 +11,8 @@ type CreateProjectInput struct {
 	Key         string
 	Name        string
 	Description string
+	// DefaultRole defaults to domain.DefaultProjectRole when empty.
+	DefaultRole string
 }
 
 // UpdateProjectInput is a partial update; nil fields stay unchanged. The key
@@ -18,15 +20,37 @@ type CreateProjectInput struct {
 type UpdateProjectInput struct {
 	Name        *string
 	Description *string
+	// DefaultRole may only be changed by people (else
+	// domain.ErrSessionRequired).
+	DefaultRole *string
+}
+
+// ProjectMemberView is a project member with the member's user resolved.
+type ProjectMemberView struct {
+	domain.ProjectMember
+	User domain.User
 }
 
 // ProjectService is the driving port for project use cases.
+//
+// Who may call which method is decided by the caller (the inbound adapter
+// checks the caller's domain.Grant); the service only refuses changes to
+// who may do what from service accounts (domain.ErrSessionRequired).
 type ProjectService interface {
-	Create(ctx context.Context, actor domain.UserID, in CreateProjectInput) (domain.Project, error)
+	// Create adds a project. A person who creates one becomes its maintainer.
+	Create(ctx context.Context, actor domain.User, in CreateProjectInput) (domain.Project, error)
 	Get(ctx context.Context, key domain.ProjectKey) (domain.Project, error)
 	// List returns one page of the projects within access.
 	List(ctx context.Context, access domain.ProjectAccess, page domain.PageRequest) (domain.Page[domain.Project], error)
-	Update(ctx context.Context, actor domain.UserID, key domain.ProjectKey, in UpdateProjectInput) (domain.Project, error)
+	Update(ctx context.Context, actor domain.User, key domain.ProjectKey, in UpdateProjectInput) (domain.Project, error)
+	// ListMembers returns the members of a project ordered by display name.
+	ListMembers(ctx context.Context, key domain.ProjectKey) ([]ProjectMemberView, error)
+	// SetMember gives user role in the project, replacing an earlier one.
+	// user must be a person (else a validation error on "userId").
+	SetMember(ctx context.Context, actor domain.User, key domain.ProjectKey, user domain.UserID, role string) (ProjectMemberView, error)
+	// RemoveMember takes away user's membership; the default role still
+	// applies. Removing a non-member is fine.
+	RemoveMember(ctx context.Context, actor domain.User, key domain.ProjectKey, user domain.UserID) error
 }
 
 // ProjectRepository is the driven port for persisting projects.
@@ -46,4 +70,21 @@ type ProjectRepository interface {
 	GetMany(ctx context.Context, ids []domain.ProjectID) ([]domain.Project, error)
 	List(ctx context.Context, access domain.ProjectAccess, page domain.PageRequest) (domain.Page[domain.Project], error)
 	AllocateIssueNumber(ctx context.Context, project domain.ProjectID) (int64, error)
+}
+
+// ProjectMemberRepository is the driven port for persisting who may do what
+// in projects.
+//
+// Get returns domain.ErrProjectMemberNotFound. List returns a project's
+// members in no particular order. Put creates or replaces the membership
+// (keeping CreatedAt of an existing one). Delete ignores unknown members.
+// EffectiveRoles returns, for every project, the higher of its default role
+// and user's membership role, leaving out projects where that is
+// domain.ProjectRoleNone.
+type ProjectMemberRepository interface {
+	Get(ctx context.Context, project domain.ProjectID, user domain.UserID) (domain.ProjectMember, error)
+	List(ctx context.Context, project domain.ProjectID) ([]domain.ProjectMember, error)
+	Put(ctx context.Context, member domain.ProjectMember) error
+	Delete(ctx context.Context, project domain.ProjectID, user domain.UserID) error
+	EffectiveRoles(ctx context.Context, user domain.UserID) (map[domain.ProjectKey]domain.ProjectRole, error)
 }

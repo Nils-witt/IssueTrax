@@ -31,9 +31,11 @@ type Store struct {
 type data struct {
 	projects   map[domain.ProjectID]domain.Project
 	nextNumber map[domain.ProjectID]int64
-	issues     map[domain.IssueID]domain.Issue
-	tags       map[domain.TagID]domain.Tag
-	comments   map[domain.CommentID]domain.Comment
+	// projectMembers hold values that are replaced, never changed in place.
+	projectMembers map[memberKey]domain.ProjectMember
+	issues         map[domain.IssueID]domain.Issue
+	tags           map[domain.TagID]domain.Tag
+	comments       map[domain.CommentID]domain.Comment
 	// attachments are never changed in place, so snapshots share content.
 	attachments map[domain.AttachmentID]storedAttachment
 	storages    map[domain.StorageID]domain.Storage
@@ -63,6 +65,7 @@ func NewStore() *Store {
 	return &Store{data: data{
 		projects:          map[domain.ProjectID]domain.Project{},
 		nextNumber:        map[domain.ProjectID]int64{},
+		projectMembers:    map[memberKey]domain.ProjectMember{},
 		issues:            map[domain.IssueID]domain.Issue{},
 		tags:              map[domain.TagID]domain.Tag{},
 		comments:          map[domain.CommentID]domain.Comment{},
@@ -117,6 +120,7 @@ func (d data) clone() data {
 	return data{
 		projects:          maps.Clone(d.projects),
 		nextNumber:        maps.Clone(d.nextNumber),
+		projectMembers:    maps.Clone(d.projectMembers),
 		issues:            issues,
 		tags:              maps.Clone(d.tags),
 		comments:          maps.Clone(d.comments),

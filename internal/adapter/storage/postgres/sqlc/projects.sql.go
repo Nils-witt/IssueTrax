@@ -45,8 +45,8 @@ func (q *Queries) CountProjects(ctx context.Context, arg CountProjectsParams) (i
 }
 
 const createProject = `-- name: CreateProject :exec
-INSERT INTO projects (id, key, name, description, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO projects (id, key, name, description, default_role, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type CreateProjectParams struct {
@@ -54,6 +54,7 @@ type CreateProjectParams struct {
 	Key         string
 	Name        string
 	Description string
+	DefaultRole string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
@@ -64,6 +65,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) er
 		arg.Key,
 		arg.Name,
 		arg.Description,
+		arg.DefaultRole,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -71,7 +73,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) er
 }
 
 const getProjectByKey = `-- name: GetProjectByKey :one
-SELECT id, key, name, description, created_at, updated_at
+SELECT id, key, name, description, default_role, created_at, updated_at
 FROM projects
 WHERE key = $1
 `
@@ -81,6 +83,7 @@ type GetProjectByKeyRow struct {
 	Key         string
 	Name        string
 	Description string
+	DefaultRole string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
@@ -93,6 +96,7 @@ func (q *Queries) GetProjectByKey(ctx context.Context, key string) (GetProjectBy
 		&i.Key,
 		&i.Name,
 		&i.Description,
+		&i.DefaultRole,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -100,7 +104,7 @@ func (q *Queries) GetProjectByKey(ctx context.Context, key string) (GetProjectBy
 }
 
 const getProjectsByIDs = `-- name: GetProjectsByIDs :many
-SELECT id, key, name, description, created_at, updated_at
+SELECT id, key, name, description, default_role, created_at, updated_at
 FROM projects
 WHERE id = ANY ($1::uuid[])
 `
@@ -110,6 +114,7 @@ type GetProjectsByIDsRow struct {
 	Key         string
 	Name        string
 	Description string
+	DefaultRole string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
@@ -128,6 +133,7 @@ func (q *Queries) GetProjectsByIDs(ctx context.Context, ids []uuid.UUID) ([]GetP
 			&i.Key,
 			&i.Name,
 			&i.Description,
+			&i.DefaultRole,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -142,7 +148,7 @@ func (q *Queries) GetProjectsByIDs(ctx context.Context, ids []uuid.UUID) ([]GetP
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, key, name, description, created_at, updated_at
+SELECT id, key, name, description, default_role, created_at, updated_at
 FROM projects
 WHERE (NOT $1::boolean OR (lower(name), id) > ($2::text, $3::uuid))
   AND ($4::boolean OR key = ANY($5::text[]))
@@ -164,6 +170,7 @@ type ListProjectsRow struct {
 	Key         string
 	Name        string
 	Description string
+	DefaultRole string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
@@ -189,6 +196,7 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]L
 			&i.Key,
 			&i.Name,
 			&i.Description,
+			&i.DefaultRole,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -204,13 +212,14 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]L
 
 const updateProject = `-- name: UpdateProject :execrows
 UPDATE projects
-SET name = $1, description = $2, updated_at = $3
-WHERE id = $4
+SET name = $1, description = $2, default_role = $3, updated_at = $4
+WHERE id = $5
 `
 
 type UpdateProjectParams struct {
 	Name        string
 	Description string
+	DefaultRole string
 	UpdatedAt   time.Time
 	ID          uuid.UUID
 }
@@ -219,6 +228,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (i
 	result, err := q.db.Exec(ctx, updateProject,
 		arg.Name,
 		arg.Description,
+		arg.DefaultRole,
 		arg.UpdatedAt,
 		arg.ID,
 	)

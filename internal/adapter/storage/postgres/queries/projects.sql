@@ -1,24 +1,24 @@
 -- name: CreateProject :exec
-INSERT INTO projects (id, key, name, description, created_at, updated_at)
-VALUES (@id, @key, @name, @description, @created_at, @updated_at);
+INSERT INTO projects (id, key, name, description, default_role, created_at, updated_at)
+VALUES (@id, @key, @name, @description, @default_role, @created_at, @updated_at);
 
 -- name: UpdateProject :execrows
 UPDATE projects
-SET name = @name, description = @description, updated_at = @updated_at
+SET name = @name, description = @description, default_role = @default_role, updated_at = @updated_at
 WHERE id = @id;
 
 -- name: GetProjectByKey :one
-SELECT id, key, name, description, created_at, updated_at
+SELECT id, key, name, description, default_role, created_at, updated_at
 FROM projects
 WHERE key = @key;
 
 -- name: GetProjectsByIDs :many
-SELECT id, key, name, description, created_at, updated_at
+SELECT id, key, name, description, default_role, created_at, updated_at
 FROM projects
 WHERE id = ANY (@ids::uuid[]);
 
 -- name: ListProjects :many
-SELECT id, key, name, description, created_at, updated_at
+SELECT id, key, name, description, default_role, created_at, updated_at
 FROM projects
 WHERE (NOT @has_cursor::boolean OR (lower(name), id) > (@cursor_name::text, @cursor_id::uuid))
   AND (@all_projects::boolean OR key = ANY(@project_keys::text[]))

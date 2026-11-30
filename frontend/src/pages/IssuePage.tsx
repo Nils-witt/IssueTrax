@@ -32,6 +32,7 @@ import { storageItemLabel } from '../lib/format';
 import { UserPicker } from '../components/UserPicker';
 import { fieldErrorText } from '../lib/errors';
 import { tagChipSx } from '../lib/tagColor';
+import { useProjectPermissions } from '../lib/projectRole';
 
 export function IssuePage() {
   const key = useParam('key');
@@ -65,7 +66,10 @@ const detailGrid = { display: 'grid', gap: 4, gridTemplateColumns: { xs: '1fr', 
 function IssueDetail({ issue }: { issue: Issue }) {
   const { t } = useTranslation();
   const update = useUpdateIssue(issue.projectKey, issue.number);
+  const { canEdit } = useProjectPermissions(issue.projectKey);
   const archived = issue.status === 'archived';
+  // Archived issues and viewers only read.
+  const readOnly = archived || !canEdit;
   const fieldError = (field: string) => fieldErrorText(t, update.error, field);
 
   return (
@@ -75,9 +79,11 @@ function IssueDetail({ issue }: { issue: Issue }) {
           severity="warning"
           role="status"
           action={
-            <Button color="inherit" size="small" onClick={() => update.mutate({ status: 'open' })} loading={update.isPending}>
-              {t('issues.unarchive')}
-            </Button>
+            canEdit && (
+              <Button color="inherit" size="small" onClick={() => update.mutate({ status: 'open' })} loading={update.isPending}>
+                {t('issues.unarchive')}
+              </Button>
+            )
           }
         >
           {t('issues.archivedBanner')}
@@ -86,7 +92,7 @@ function IssueDetail({ issue }: { issue: Issue }) {
 
       <TitleEditor
         issue={issue}
-        disabled={archived}
+        disabled={readOnly}
         pending={update.isPending}
         error={fieldError('title')}
         onSave={(title, done) => update.mutate({ title }, { onSuccess: done })}
@@ -97,7 +103,7 @@ function IssueDetail({ issue }: { issue: Issue }) {
       <Box sx={detailGrid}>
         <DescriptionEditor
           issue={issue}
-          disabled={archived}
+          disabled={readOnly}
           pending={update.isPending}
           error={fieldError('description')}
           onSave={(description, done) => update.mutate({ description }, { onSuccess: done })}
@@ -109,7 +115,7 @@ function IssueDetail({ issue }: { issue: Issue }) {
             size="small"
             label={t('issues.status')}
             value={issue.status}
-            disabled={update.isPending}
+            disabled={!canEdit || update.isPending}
             onChange={(e) => update.mutate({ status: e.target.value as IssueStatus })}
           >
             {issueStatuses.map((s) => (
@@ -124,7 +130,7 @@ function IssueDetail({ issue }: { issue: Issue }) {
             size="small"
             label={t('issues.priority')}
             value={issue.priority}
-            disabled={archived || update.isPending}
+            disabled={readOnly || update.isPending}
             error={!!fieldError('priority')}
             helperText={fieldError('priority')}
             onChange={(e) => update.mutate({ priority: e.target.value as IssuePriority })}
@@ -136,18 +142,18 @@ function IssueDetail({ issue }: { issue: Issue }) {
             ))}
           </TextField>
 
-          <TagSection issue={issue} disabled={archived} error={fieldError('tags')} onSave={(names) => update.mutate({ tags: names })} />
+          <TagSection issue={issue} disabled={readOnly} error={fieldError('tags')} onSave={(names) => update.mutate({ tags: names })} />
 
           <AssigneeSection
             issue={issue}
-            disabled={archived}
+            disabled={readOnly}
             error={fieldError('assignees')}
             onSave={(ids) => update.mutate({ assignees: ids })}
           />
 
           <StorageItemSection
             issue={issue}
-            disabled={archived}
+            disabled={readOnly}
             error={fieldError('storageItems')}
             onSave={(ids) => update.mutate({ storageItems: ids })}
           />

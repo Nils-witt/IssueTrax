@@ -19,6 +19,7 @@ func TestContract(t *testing.T) {
 		return service.Repositories{
 			Tx:                s,
 			Projects:          memory.NewProjectRepository(s),
+			ProjectMembers:    memory.NewProjectMemberRepository(s),
 			Issues:            memory.NewIssueRepository(s),
 			Tags:              memory.NewTagRepository(s),
 			Comments:          memory.NewCommentRepository(s),

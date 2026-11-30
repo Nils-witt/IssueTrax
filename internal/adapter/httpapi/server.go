@@ -154,7 +154,8 @@ func NewHandler(cfg Config) (http.Handler, error) {
 
 	// Everything else under /api requires a session or an API key. API
 	// keys need the scopes named per route (and access to the {key}
-	// project); service accounts are managed by people only, and the audit
+	// project), people a role in the {key} project that allows those
+	// scopes; service accounts are managed by people only, and the audit
 	// log is read by admins (checked by the audit service).
 	mux.Handle("GET /api/me", h.authed(h.me))
 	mux.Handle("GET /api/users", h.scoped(h.listUsers, domain.ScopeUsersRead))
@@ -173,6 +174,9 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	mux.Handle("POST /api/projects", h.scoped(h.createProject, domain.ScopeProjectsWrite))
 	mux.Handle("GET /api/projects/{key}", h.scoped(h.getProject, domain.ScopeProjectsRead))
 	mux.Handle("PATCH /api/projects/{key}", h.scoped(h.updateProject, domain.ScopeProjectsWrite))
+	mux.Handle("GET /api/projects/{key}/members", h.scoped(h.listProjectMembers, domain.ScopeProjectsRead))
+	mux.Handle("PUT /api/projects/{key}/members/{userId}", h.scoped(h.setProjectMember, domain.ScopeProjectsWrite))
+	mux.Handle("DELETE /api/projects/{key}/members/{userId}", h.scoped(h.removeProjectMember, domain.ScopeProjectsWrite))
 	mux.Handle("GET /api/projects/{key}/tags", h.scoped(h.listTags, domain.ScopeIssuesRead))
 	mux.Handle("PATCH /api/projects/{key}/tags/{tagId}", h.scoped(h.updateTag, domain.ScopeProjectsWrite))
 	mux.Handle("GET /api/projects/{key}/issues", h.scoped(h.listIssues, domain.ScopeIssuesRead))

@@ -179,20 +179,20 @@ func TestAuthService_Authenticate(t *testing.T) {
 	f := newAuthFixture(t)
 	token, user := f.login(t)
 
-	got, err := f.auth.Authenticate(t.Context(), token)
+	got, _, err := f.auth.Authenticate(t.Context(), token)
 	if err != nil || got.ID != user.ID {
 		t.Fatalf("Authenticate() = %+v, %v", got, err)
 	}
 
 	for _, bad := range []string{"", "not-a-session", token + "x"} {
-		if _, err := f.auth.Authenticate(t.Context(), bad); !errors.Is(err, domain.ErrNoSession) {
+		if _, _, err := f.auth.Authenticate(t.Context(), bad); !errors.Is(err, domain.ErrNoSession) {
 			t.Errorf("Authenticate(%q) = %v, want ErrNoSession", bad, err)
 		}
 	}
 
 	*f.clock = testNow.Add(domain.SessionLifetime)
 
-	if _, err := f.auth.Authenticate(t.Context(), token); !errors.Is(err, domain.ErrNoSession) {
+	if _, _, err := f.auth.Authenticate(t.Context(), token); !errors.Is(err, domain.ErrNoSession) {
 		t.Fatalf("Authenticate() after lifetime = %v, want ErrNoSession", err)
 	}
 
@@ -213,7 +213,7 @@ func TestAuthService_Logout(t *testing.T) {
 		t.Fatalf("Logout() = %q, %v", logoutURL, err)
 	}
 
-	if _, err := f.auth.Authenticate(t.Context(), token); !errors.Is(err, domain.ErrNoSession) {
+	if _, _, err := f.auth.Authenticate(t.Context(), token); !errors.Is(err, domain.ErrNoSession) {
 		t.Fatalf("Authenticate() after logout = %v", err)
 	}
 

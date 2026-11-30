@@ -47,7 +47,7 @@ func testProjectsUpdate(t *testing.T, newRepos NewRepositories) {
 	p := project(t, r, "TRAX", "IssueTrax")
 	project(t, r, "OTHER", "Other")
 
-	p.Name, p.Description, p.UpdatedAt = "Renamed", "new", now.Add(time.Hour)
+	p.Name, p.Description, p.DefaultRole, p.UpdatedAt = "Renamed", "new", domain.ProjectRoleNone, now.Add(time.Hour)
 	must(t, r.Projects.Update(t.Context(), p))
 
 	got, err := r.Projects.GetByKey(t.Context(), "TRAX")

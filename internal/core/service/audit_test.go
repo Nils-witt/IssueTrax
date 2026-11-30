@@ -77,7 +77,7 @@ func TestAudit_LoginSetsAdminAndIsRecorded(t *testing.T) {
 		t.Fatalf("CompleteLogin() = %+v, %v; want admin", user, err)
 	}
 
-	if got, _ := f.auth.Authenticate(t.Context(), token); !got.Admin {
+	if got, g, _ := f.auth.Authenticate(t.Context(), token); !got.Admin || !g.Equal(domain.FullGrant()) {
 		t.Fatal("Authenticate() user is not admin")
 	}
 
@@ -247,11 +247,11 @@ func TestAudit_FailedChangeIsNotRecorded(t *testing.T) {
 	f := newFixture(t)
 	f.addProject(t, "TRAX", "IssueTrax")
 
-	if _, err := f.projects.Create(t.Context(), testActor, port.CreateProjectInput{Key: "TRAX", Name: "Other"}); err == nil {
+	if _, err := f.projects.Create(t.Context(), f.tester(t), port.CreateProjectInput{Key: "TRAX", Name: "Other"}); err == nil {
 		t.Fatal("duplicate project created")
 	}
 
-	if _, err := f.projects.Update(t.Context(), testActor, "TRAX", port.UpdateProjectInput{Name: new("")}); err == nil {
+	if _, err := f.projects.Update(t.Context(), f.tester(t), "TRAX", port.UpdateProjectInput{Name: new("")}); err == nil {
 		t.Fatal("invalid update succeeded")
 	}
 

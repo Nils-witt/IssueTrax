@@ -65,14 +65,20 @@ func (s *PushService) Unsubscribe(ctx context.Context, actor domain.UserID, endp
 	return nil
 }
 
-// Deliver sends n to its recipients' subscriptions. A failed subscription
-// does not stop the others; all failures are returned joined.
+// Deliver sends n to the subscriptions of those recipients who may still
+// see its project. A failed subscription does not stop the others; all
+// failures are returned joined.
 func (s *PushService) Deliver(ctx context.Context, n domain.IssueNotification) error {
 	if s.sender == nil || len(n.Recipients) == 0 {
 		return nil
 	}
 
-	subs, err := s.repos.PushSubscriptions.ListByUsers(ctx, n.Recipients)
+	recipients, err := s.withAccess(ctx, n.Recipients, n.Project)
+	if err != nil || len(recipients) == 0 {
+		return err
+	}
+
+	subs, err := s.repos.PushSubscriptions.ListByUsers(ctx, recipients)
 	if err != nil {
 		return fmt.Errorf("list push subscriptions: %w", err)
 	}
@@ -102,6 +108,35 @@ func (s *PushService) Deliver(ctx context.Context, n domain.IssueNotification) e
 	}
 
 	return errors.Join(errs...)
+}
+
+// withAccess returns the users among ids who may see project: admins and
+// people with a role there. Unknown users are dropped.
+func (s *PushService) withAccess(ctx context.Context, ids []domain.UserID, project domain.ProjectKey) ([]domain.UserID, error) {
+	users, err := s.repos.Users.GetMany(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("get notification recipients: %w", err)
+	}
+
+	allowed := make([]domain.UserID, 0, len(users))
+
+	for _, u := range users {
+		if u.Admin {
+			allowed = append(allowed, u.ID)
+			continue
+		}
+
+		roles, err := s.repos.ProjectMembers.EffectiveRoles(ctx, u.ID)
+		if err != nil {
+			return nil, fmt.Errorf("get project roles of %s: %w", u.ID, err)
+		}
+
+		if roles[project].ValidMemberRole() {
+			allowed = append(allowed, u.ID)
+		}
+	}
+
+	return allowed, nil
 }
 
 // pushPayload is the JSON the service worker turns into a notification.

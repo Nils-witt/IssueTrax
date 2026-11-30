@@ -23,6 +23,8 @@ import type {
   Me,
   Page,
   Project,
+  ProjectMember,
+  ProjectRole,
   ServiceAccount,
   Storage,
   StorageItem,
@@ -46,6 +48,7 @@ export const keys = {
   users: ['users'] as const,
   projects: ['projects'] as const,
   project: (key: string) => ['project', key.toUpperCase()] as const,
+  members: (key: string) => ['members', key.toUpperCase()] as const,
   tags: (key: string) => ['tags', key.toUpperCase()] as const,
   issues: (key: string) => ['issues', key.toUpperCase()] as const,
   issue: (key: string, number: number) => ['issue', key.toUpperCase(), number] as const,
@@ -178,6 +181,41 @@ export function useUpdateProject(key: string) {
       qc.setQueryData(keys.project(key), project);
       void qc.invalidateQueries({ queryKey: keys.projects });
     },
+  });
+}
+
+export function useProjectMembers(key: string) {
+  return useQuery({
+    queryKey: keys.members(key),
+    queryFn: () => request<ProjectMember[]>('GET', `/api/projects/${pk(key)}/members`),
+  });
+}
+
+/** Invalidates what a membership change can affect, including the caller's own role. */
+function invalidateMembership(qc: ReturnType<typeof useQueryClient>, key: string) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: keys.members(key) }),
+    qc.invalidateQueries({ queryKey: keys.project(key) }),
+    qc.invalidateQueries({ queryKey: keys.projects }),
+  ]);
+}
+
+export function useSetProjectMember(key: string) {
+  const qc = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ userId, role }: { userId: string; role: ProjectRole }) =>
+      request<ProjectMember>('PUT', `/api/projects/${pk(key)}/members/${encodeURIComponent(userId)}`, { role }),
+    onSuccess: () => invalidateMembership(qc, key),
+  });
+}
+
+export function useRemoveProjectMember(key: string) {
+  const qc = useQueryClient();
+
+  return useMutation({
+    mutationFn: (userId: string) => request<null>('DELETE', `/api/projects/${pk(key)}/members/${encodeURIComponent(userId)}`),
+    onSuccess: () => invalidateMembership(qc, key),
   });
 }
 
