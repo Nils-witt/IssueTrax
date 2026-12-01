@@ -141,6 +141,7 @@ func repositories(db *postgres.DB) service.Repositories {
 		Sessions:          postgres.NewSessionRepository(db),
 		APIKeys:           postgres.NewAPIKeyRepository(db),
 		Grants:            postgres.NewGrantRepository(db),
+		Owners:            postgres.NewOwnerRepository(db),
 		Audit:             postgres.NewAuditRepository(db),
 		PushSubscriptions: postgres.NewPushSubscriptionRepository(db),
 	}

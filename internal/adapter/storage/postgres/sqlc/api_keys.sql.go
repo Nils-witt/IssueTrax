@@ -161,20 +161,36 @@ func (q *Queries) ListAPIKeysByUser(ctx context.Context, userID uuid.UUID) ([]Ap
 	return items, nil
 }
 
-const updateAPIKey = `-- name: UpdateAPIKey :execrows
-UPDATE api_keys SET last_used_at = $1, revoked_at = $2 WHERE id = $3
+const revokeAPIKey = `-- name: RevokeAPIKey :one
+UPDATE api_keys SET revoked_at = COALESCE(revoked_at, $1::timestamptz) WHERE id = $2
+RETURNING revoked_at
 `
 
-type UpdateAPIKeyParams struct {
+type RevokeAPIKeyParams struct {
+	RevokedAt time.Time
+	ID        uuid.UUID
+}
+
+// Revocation is final: a key keeps the time it was first revoked.
+func (q *Queries) RevokeAPIKey(ctx context.Context, arg RevokeAPIKeyParams) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, revokeAPIKey, arg.RevokedAt, arg.ID)
+	var revoked_at *time.Time
+	err := row.Scan(&revoked_at)
+	return revoked_at, err
+}
+
+const touchAPIKeyLastUsed = `-- name: TouchAPIKeyLastUsed :exec
+UPDATE api_keys SET last_used_at = $1 WHERE id = $2 AND revoked_at IS NULL
+`
+
+type TouchAPIKeyLastUsedParams struct {
 	LastUsedAt *time.Time
-	RevokedAt  *time.Time
 	ID         uuid.UUID
 }
 
-func (q *Queries) UpdateAPIKey(ctx context.Context, arg UpdateAPIKeyParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateAPIKey, arg.LastUsedAt, arg.RevokedAt, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+// Records a use of an active key. It never touches revoked_at, so a key
+// revoked while a request using it is in flight stays revoked.
+func (q *Queries) TouchAPIKeyLastUsed(ctx context.Context, arg TouchAPIKeyLastUsedParams) error {
+	_, err := q.db.Exec(ctx, touchAPIKeyLastUsed, arg.LastUsedAt, arg.ID)
+	return err
 }

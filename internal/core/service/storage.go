@@ -25,10 +25,17 @@ func NewStorageService(repos Repositories, opts ...Option) *StorageService {
 }
 
 // Create validates and stores a new storage under in.ParentID (or as a
-// root). A person who creates a root storage becomes its maintainer.
+// root). A person who creates a root storage becomes its maintainer. Like
+// Update, only people may choose the default role (else
+// domain.ErrSessionRequired): a key could otherwise open a new child of a
+// closed storage to everyone.
 func (s *StorageService) Create(
 	ctx context.Context, actor domain.User, grant domain.Grant, in port.CreateStorageInput,
 ) (port.StorageView, error) {
+	if in.DefaultRole != "" && actor.IsServiceAccount() {
+		return port.StorageView{}, domain.ErrSessionRequired
+	}
+
 	now := s.opts.now()
 
 	storage, err := domain.NewStorage(domain.NewStorageParams{

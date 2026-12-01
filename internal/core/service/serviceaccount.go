@@ -48,9 +48,14 @@ func (s *BotService) List(ctx context.Context) ([]domain.ServiceAccount, error) 
 		return nil, fmt.Errorf("get service account grants: %w", err)
 	}
 
+	owners, err := s.repos.Owners.GetMany(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("get service account owners: %w", err)
+	}
+
 	accounts := make([]domain.ServiceAccount, 0, len(users))
 	for _, u := range users {
-		accounts = append(accounts, domain.ServiceAccount{User: u, Grant: grants[u.ID]})
+		accounts = append(accounts, domain.ServiceAccount{User: u, Grant: grants[u.ID], Owner: ownerOf(owners, u.ID)})
 	}
 
 	return accounts, nil
@@ -77,6 +82,10 @@ func (s *BotService) Create(ctx context.Context, actor domain.User, name string)
 			return fmt.Errorf("create service account: %w", err)
 		}
 
+		if err := s.repos.Owners.Put(ctx, user.ID, actor.ID); err != nil {
+			return fmt.Errorf("store service account owner: %w", err)
+		}
+
 		changes := domain.AuditChanges{}
 		changes.Initial("name", user.DisplayName)
 
@@ -89,12 +98,13 @@ func (s *BotService) Create(ctx context.Context, actor domain.User, name string)
 		return domain.ServiceAccount{}, err
 	}
 
-	return domain.ServiceAccount{User: user}, nil
+	return domain.ServiceAccount{User: user, Owner: &actor.ID}, nil
 }
 
-// SetGrant replaces what account may do.
+// SetGrant replaces what account may do, within what the actor may do
+// themselves (actorGrant).
 func (s *BotService) SetGrant(
-	ctx context.Context, actor domain.User, account domain.UserID, grant domain.Grant,
+	ctx context.Context, actor domain.User, actorGrant domain.Grant, account domain.UserID, grant domain.Grant,
 ) (domain.ServiceAccount, error) {
 	if actor.IsServiceAccount() {
 		return domain.ServiceAccount{}, domain.ErrSessionRequired
@@ -103,7 +113,7 @@ func (s *BotService) SetGrant(
 	var result domain.ServiceAccount
 
 	err := s.repos.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		owner, old, err := s.accountWithGrant(ctx, account)
+		current, err := s.manageable(ctx, actor, account)
 		if err != nil {
 			return err
 		}
@@ -112,7 +122,12 @@ func (s *BotService) SetGrant(
 			return err
 		}
 
-		result = domain.ServiceAccount{User: owner, Grant: grant}
+		if err := s.checkGrantable(ctx, actorGrant, grant); err != nil {
+			return err
+		}
+
+		old, owner := current.Grant, current.User
+		result = domain.ServiceAccount{User: owner, Grant: grant, Owner: current.Owner}
 
 		if old.Equal(grant) {
 			return nil
@@ -159,10 +174,12 @@ func (s *BotService) CreateKey(
 		return domain.APIKey{}, "", domain.ErrSessionRequired
 	}
 
-	owner, accountGrant, err := s.accountWithGrant(ctx, account)
+	current, err := s.manageable(ctx, actor, account)
 	if err != nil {
 		return domain.APIKey{}, "", err
 	}
+
+	owner, accountGrant := current.User, current.Grant
 
 	if err := grant.CheckWithin(accountGrant); err != nil {
 		return domain.APIKey{}, "", err
@@ -227,22 +244,23 @@ func (s *BotService) RevokeKey(
 			return domain.ErrAPIKeyNotFound
 		}
 
-		if key.Revoked() {
-			return nil
-		}
-
-		owner, err := s.account(ctx, account)
+		current, err := s.manageable(ctx, actor, account)
 		if err != nil {
 			return err
 		}
 
-		key.Revoke(s.opts.now())
+		if key.Revoked() {
+			return nil
+		}
 
-		if err := s.repos.APIKeys.Update(ctx, key); err != nil {
+		revokedAt, err := s.repos.APIKeys.Revoke(ctx, key.ID, s.opts.now())
+		if err != nil {
 			return fmt.Errorf("revoke api key: %w", err)
 		}
 
-		return record(ctx, s.repos, s.opts, apiKeyEvent(actor, domain.AuditAPIKeyRevoke, owner, key, nil))
+		key.RevokedAt = &revokedAt
+
+		return record(ctx, s.repos, s.opts, apiKeyEvent(actor, domain.AuditAPIKeyRevoke, current.User, key, nil))
 	})
 	if err != nil {
 		return domain.APIKey{}, err
@@ -265,19 +283,64 @@ func (s *BotService) account(ctx context.Context, id domain.UserID) (domain.User
 	return user, nil
 }
 
-// accountWithGrant loads a service account and its grant.
-func (s *BotService) accountWithGrant(ctx context.Context, id domain.UserID) (domain.User, domain.Grant, error) {
+// manageable loads a service account with its grant and owner, and fails
+// with domain.ErrServiceAccountOwnerRequired unless actor may manage it.
+func (s *BotService) manageable(ctx context.Context, actor domain.User, id domain.UserID) (domain.ServiceAccount, error) {
 	user, err := s.account(ctx, id)
 	if err != nil {
-		return domain.User{}, domain.Grant{}, err
+		return domain.ServiceAccount{}, err
 	}
 
 	grants, err := s.repos.Grants.GetMany(ctx, []domain.UserID{id})
 	if err != nil {
-		return domain.User{}, domain.Grant{}, fmt.Errorf("get service account grant: %w", err)
+		return domain.ServiceAccount{}, fmt.Errorf("get service account grant: %w", err)
 	}
 
-	return user, grants[id], nil
+	owners, err := s.repos.Owners.GetMany(ctx, []domain.UserID{id})
+	if err != nil {
+		return domain.ServiceAccount{}, fmt.Errorf("get service account owner: %w", err)
+	}
+
+	account := domain.ServiceAccount{User: user, Grant: grants[id], Owner: ownerOf(owners, id)}
+
+	// Reload the actor so a stale or forged Admin flag never counts.
+	stored, err := s.repos.Users.Get(ctx, actor.ID)
+	if err != nil && !errors.Is(err, domain.ErrUserNotFound) {
+		return domain.ServiceAccount{}, fmt.Errorf("get user %s: %w", actor.ID, err)
+	}
+
+	if err != nil || !account.ManageableBy(stored) {
+		return domain.ServiceAccount{}, domain.ErrServiceAccountOwnerRequired
+	}
+
+	return account, nil
+}
+
+// checkGrantable fails unless the actor, who may do what actorGrant allows,
+// may give a service account grant (see domain.Grant.CheckGrantableBy).
+func (s *BotService) checkGrantable(ctx context.Context, actorGrant, grant domain.Grant) error {
+	var paths map[domain.StorageID][]domain.StorageID
+
+	if !grant.AllStorages && len(grant.Storages) > 0 {
+		var err error
+
+		paths, err = s.repos.Storages.Paths(ctx, grant.Storages)
+		if err != nil {
+			return fmt.Errorf("get granted storages: %w", err)
+		}
+	}
+
+	return grant.CheckGrantableBy(actorGrant, paths)
+}
+
+// ownerOf returns the owner of account in owners, or nil.
+func ownerOf(owners map[domain.UserID]domain.UserID, account domain.UserID) *domain.UserID {
+	owner, ok := owners[account]
+	if !ok {
+		return nil
+	}
+
+	return &owner
 }
 
 // checkGrantRefs reports projects and storages named by grant that do not

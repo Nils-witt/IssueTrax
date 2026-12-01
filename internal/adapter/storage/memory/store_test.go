@@ -35,6 +35,7 @@ func TestContract(t *testing.T) {
 			Sessions:          memory.NewSessionRepository(s),
 			APIKeys:           memory.NewAPIKeyRepository(s),
 			Grants:            memory.NewGrantRepository(s),
+			Owners:            memory.NewOwnerRepository(s),
 			Audit:             memory.NewAuditRepository(s),
 			PushSubscriptions: memory.NewPushSubscriptionRepository(s),
 		}

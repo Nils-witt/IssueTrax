@@ -56,6 +56,8 @@ type data struct {
 	apiKeys          map[domain.APIKeyID]domain.APIKey
 	// grants hold values that are replaced, never changed in place.
 	grants map[domain.UserID]domain.Grant
+	// owners maps a service account to the person who created it.
+	owners map[domain.UserID]domain.UserID
 	audit  []domain.AuditEntry
 	// pushSubscriptions is keyed by endpoint; values are replaced, never
 	// changed in place.
@@ -83,6 +85,7 @@ func NewStore() *Store {
 		sessions:          map[string]domain.Session{},
 		apiKeys:           map[domain.APIKeyID]domain.APIKey{},
 		grants:            map[domain.UserID]domain.Grant{},
+		owners:            map[domain.UserID]domain.UserID{},
 		pushSubscriptions: map[string]domain.PushSubscription{},
 	}}
 }
@@ -139,6 +142,7 @@ func (d data) clone() data {
 		sessions:          maps.Clone(d.sessions),
 		apiKeys:           maps.Clone(d.apiKeys),
 		grants:            maps.Clone(d.grants),
+		owners:            maps.Clone(d.owners),
 		audit:             slices.Clone(d.audit),
 		pushSubscriptions: maps.Clone(d.pushSubscriptions),
 	}

@@ -12,7 +12,8 @@ type CreateStorageInput struct {
 	Name     string
 	ParentID *domain.StorageID
 	// DefaultRole defaults to domain.DefaultProjectRole for a root storage
-	// and to domain.ProjectRoleNone (inherit only) for a child.
+	// and to domain.ProjectRoleNone (inherit only) for a child. Only people
+	// may set it (else domain.ErrSessionRequired).
 	DefaultRole string
 }
 

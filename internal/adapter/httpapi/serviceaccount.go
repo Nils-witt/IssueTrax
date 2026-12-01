@@ -19,12 +19,26 @@ type serviceAccountResponse struct {
 	CreatedAt time.Time `json:"createdAt"`
 	// Grant is what the account (and so at most its keys) may do.
 	Grant grantResponse `json:"grant"`
+	// OwnerID is the person who created the account; null for accounts
+	// created before owners were recorded.
+	OwnerID *string `json:"ownerId"`
+	// Manageable tells whether the caller may change the account's grant
+	// and keys: its owner and admins may.
+	Manageable bool `json:"manageable"`
 }
 
-func toServiceAccountResponse(a domain.ServiceAccount) serviceAccountResponse {
+// toServiceAccountResponse describes a as seen by viewer.
+func toServiceAccountResponse(a domain.ServiceAccount, viewer domain.User) serviceAccountResponse {
+	var owner *string
+
+	if a.Owner != nil {
+		id := a.Owner.String()
+		owner = &id
+	}
+
 	return serviceAccountResponse{
 		userResponse: toUserResponse(a.User), Name: a.User.ServiceAccountName(), CreatedAt: a.User.CreatedAt,
-		Grant: toGrantResponse(a.Grant),
+		Grant: toGrantResponse(a.Grant), OwnerID: owner, Manageable: a.ManageableBy(viewer),
 	}
 }
 
@@ -71,7 +85,7 @@ type createAPIKeyRequest struct {
 }
 
 // GET /api/service-accounts.
-func (h *Handler) listServiceAccounts(w http.ResponseWriter, r *http.Request, _ domain.User) {
+func (h *Handler) listServiceAccounts(w http.ResponseWriter, r *http.Request, user domain.User) {
 	accounts, err := h.accounts.List(r.Context())
 	if err != nil {
 		h.writeDomainError(w, r, err)
@@ -80,7 +94,7 @@ func (h *Handler) listServiceAccounts(w http.ResponseWriter, r *http.Request, _ 
 
 	resp := make([]serviceAccountResponse, 0, len(accounts))
 	for _, a := range accounts {
-		resp = append(resp, toServiceAccountResponse(a))
+		resp = append(resp, toServiceAccountResponse(a, user))
 	}
 
 	writeJSON(w, http.StatusOK, resp)
@@ -100,7 +114,7 @@ func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, u
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, toServiceAccountResponse(account))
+	writeJSON(w, http.StatusCreated, toServiceAccountResponse(account, user))
 }
 
 // GET /api/service-accounts/{id}/keys.
@@ -185,13 +199,13 @@ func (h *Handler) setServiceAccountGrant(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	account, err := h.accounts.SetGrant(r.Context(), user, id, grant)
+	account, err := h.accounts.SetGrant(r.Context(), user, grantOf(r), id, grant)
 	if err != nil {
 		h.writeDomainError(w, r, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toServiceAccountResponse(account))
+	writeJSON(w, http.StatusOK, toServiceAccountResponse(account, user))
 }
 
 // DELETE /api/service-accounts/{id}/keys/{keyId} revokes the key.

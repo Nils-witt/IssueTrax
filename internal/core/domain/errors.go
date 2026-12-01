@@ -79,6 +79,7 @@ const (
 
 	CodeServiceAccountNotFound  = "service_account_not_found"
 	CodeServiceAccountNameTaken = "service_account_name_taken"
+	CodeServiceAccountOwner     = "service_account_owner_required"
 	CodeUserIdentityTaken       = "user_identity_taken"
 	CodeAPIKeyNotFound          = "api_key_not_found" //nolint:gosec // an error code, not a credential
 	CodeInvalidAPIKey           = "invalid_api_key"
@@ -216,6 +217,12 @@ var (
 
 	ErrServiceAccountNotFound  = &Error{kind: ErrNotFound, Code: CodeServiceAccountNotFound, Message: "service account not found"}
 	ErrServiceAccountNameTaken = &Error{kind: ErrConflict, Code: CodeServiceAccountNameTaken, Message: "service account name is already taken"}
+	// ErrServiceAccountOwnerRequired means only the person who created a
+	// service account (or an admin) may change its grant and keys.
+	ErrServiceAccountOwnerRequired = &Error{
+		kind: ErrForbidden, Code: CodeServiceAccountOwner,
+		Message: "only the creator of this service account or an administrator can manage it",
+	}
 	// ErrUserIdentityTaken is returned by user repositories when another
 	// user already has the same issuer and subject.
 	ErrUserIdentityTaken = &Error{kind: ErrConflict, Code: CodeUserIdentityTaken, Message: "user identity is already taken"}

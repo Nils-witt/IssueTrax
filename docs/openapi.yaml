@@ -22,7 +22,10 @@ info:
     header is judged by that header alone; an unknown, malformed, expired
     or revoked key answers `401` with code `invalid_api_key`. Service
     accounts can never manage service accounts or keys (`403`, code
-    `session_required`).
+    `session_required`). The person who creates an account owns it: only
+    the owner and admins may change its grant and keys (`403`, code
+    `service_account_owner_required`), and a person may only grant what
+    they may do themselves (see `PUT /api/service-accounts/{id}/grant`).
 
     **Scopes.** What a key may do is the intersection of its service
     account's grant (`PUT /api/service-accounts/{id}/grant`) and the key's
@@ -968,8 +971,9 @@ paths:
       description: >-
         Needs `editor` on the parent; root storages need a person or a key
         reaching every storage (else `403` `storage_role_required`). A person
-        who creates a root storage becomes its maintainer. An unknown (or
-        invisible) `parentId` yields `422` with field code `invalid` on
+        who creates a root storage becomes its maintainer. Only people may
+        set `defaultRole` (`403` `session_required` for API keys). An unknown
+        (or invisible) `parentId` yields `422` with field code `invalid` on
         `parentId`.
       requestBody:
         required: true
@@ -1769,6 +1773,20 @@ paths:
         all its keys at once. Listed projects must exist
         (`projects.<i>`: `unknown`); unknown scopes are `scopes.<i>`:
         `invalid`.
+
+        Only the account's owner and admins may set it
+        (`service_account_owner_required`), and the grant may not reach
+        beyond what the caller may do themselves (`422`, `projects` /
+        `storages`: `out_of_range`):
+
+        - project scopes only in projects where the caller's role allows
+          each of them; `allProjects` only for admins;
+        - `storage:read` only in storages where the caller is at least
+          `viewer`, `storage:write` (which makes the account `maintainer`)
+          only where the caller is `maintainer`; `allStorages` with a
+          storage scope only for admins.
+
+        Global scopes (`catalog:*`, `users:read`) are not limited.
       security: [{ session: [] }]
       requestBody:
         required: true
@@ -1783,7 +1801,11 @@ paths:
               schema: { $ref: "#/components/schemas/ServiceAccount" }
         "400": { $ref: "#/components/responses/InvalidJSON" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
-        "403": { $ref: "#/components/responses/SessionRequired" }
+        "403":
+          description: "`session_required` (service accounts cannot manage service accounts or keys) or `service_account_owner_required` (only the account's owner and admins may manage it)."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/Validation" }
 
@@ -1810,8 +1832,9 @@ paths:
       tags: [service-accounts]
       summary: Create an API key
       description: |
-        Issues a new key. The response is the only place the `token` ever
-        appears; only its SHA-256 is stored. A service account may have
+        Issues a new key; only the account's owner and admins may. The
+        response is the only place the `token` ever appears; only its
+        SHA-256 is stored. A service account may have
         several keys, e.g. to rotate without downtime.
 
         `grant` narrows the key. The scopes and projects it lists must lie
@@ -1833,7 +1856,11 @@ paths:
               schema: { $ref: "#/components/schemas/CreatedAPIKey" }
         "400": { $ref: "#/components/responses/InvalidJSON" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
-        "403": { $ref: "#/components/responses/SessionRequired" }
+        "403":
+          description: "`session_required` (service accounts cannot manage service accounts or keys) or `service_account_owner_required` (only the account's owner and admins may manage it)."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/Validation" }
 
@@ -1847,12 +1874,20 @@ paths:
     delete:
       tags: [service-accounts]
       summary: Revoke an API key
-      description: The key stops working immediately. It stays listed with `revokedAt` set. Revoking twice is fine.
+      description: >-
+        The key stops working immediately, also for requests using it at that
+        moment. It stays listed with `revokedAt` set. Revoking twice is fine
+        and keeps the first time. Only the account's owner and admins may
+        revoke its keys.
       security: [{ session: [] }]
       responses:
         "204": { description: Revoked. }
         "401": { $ref: "#/components/responses/Unauthenticated" }
-        "403": { $ref: "#/components/responses/SessionRequired" }
+        "403":
+          description: "`session_required` (service accounts cannot manage service accounts or keys) or `service_account_owner_required` (only the account's owner and admins may manage it)."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "404": { $ref: "#/components/responses/NotFound" }
 
 components:
@@ -2211,11 +2246,16 @@ components:
       allOf:
         - $ref: "#/components/schemas/User"
         - type: object
-          required: [name, createdAt, grant]
+          required: [name, createdAt, grant, ownerId, manageable]
           properties:
             name: { type: string, description: "The name without `bot-`.", example: ci }
             createdAt: { type: string, format: date-time }
             grant: { $ref: "#/components/schemas/Grant" }
+            ownerId:
+              type: [string, "null"]
+              format: uuid
+              description: The person who created the account; null for accounts created before owners were recorded (only admins manage those).
+            manageable: { type: boolean, description: Whether the caller may change the account's grant and keys. }
 
     Scope:
       type: string
@@ -2550,7 +2590,10 @@ components:
         defaultRole:
           type: string
           enum: [none, viewer, editor]
-          description: Defaults to `editor` for a root storage and `none` (inherit only) for a child.
+          description: >-
+            Defaults to `editor` for a root storage and `none` (inherit only)
+            for a child. Only people may set it (`403`, `session_required`
+            for API keys).
 
     UpdateStorage:
       type: object

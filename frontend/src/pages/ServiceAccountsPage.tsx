@@ -121,9 +121,11 @@ function AccountCard({ account }: { account: ServiceAccount }) {
           <Typography variant="body2" color="text.secondary">
             {t('serviceAccounts.created')} <DateTime value={account.createdAt} />
           </Typography>
-          <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={() => setCreating(true)}>
-            {t('serviceAccounts.newKey')}
-          </Button>
+          {account.manageable && (
+            <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={() => setCreating(true)}>
+              {t('serviceAccounts.newKey')}
+            </Button>
+          )}
         </Stack>
 
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 2 }}>
@@ -131,10 +133,17 @@ function AccountCard({ account }: { account: ServiceAccount }) {
             {t('grants.permissions')}
           </Typography>
           <GrantSummary grant={account.grant} />
-          <Button size="small" startIcon={<EditIcon />} onClick={() => setGranting(true)}>
-            {t('grants.edit')}
-          </Button>
+          {account.manageable && (
+            <Button size="small" startIcon={<EditIcon />} onClick={() => setGranting(true)}>
+              {t('grants.edit')}
+            </Button>
+          )}
         </Stack>
+        {!account.manageable && (
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            {t('serviceAccounts.notManageable')}
+          </Typography>
+        )}
         {grantsNothing(account.grant) && (
           <Alert severity="info" sx={{ mb: 2 }}>
             {t('grants.noneWarning')}
@@ -144,7 +153,9 @@ function AccountCard({ account }: { account: ServiceAccount }) {
         <ErrorMessage error={keys.error} />
         {keys.isPending && <Loading />}
         {keys.data?.length === 0 && <Typography color="text.secondary">{t('serviceAccounts.noKeys')}</Typography>}
-        {keys.data && keys.data.length > 0 && <KeyTable accountId={account.id} keys={keys.data} />}
+        {keys.data && keys.data.length > 0 && (
+          <KeyTable accountId={account.id} keys={keys.data} manageable={account.manageable} />
+        )}
       </CardContent>
       {creating && <CreateKeyDialog account={account} onClose={() => setCreating(false)} />}
       {granting && <GrantDialog account={account} onClose={() => setGranting(false)} />}
@@ -158,7 +169,7 @@ function keyState(k: ApiKey, now: number): 'active' | 'expired' | 'revoked' {
   return 'active';
 }
 
-function KeyTable({ accountId, keys }: { accountId: string; keys: ApiKey[] }) {
+function KeyTable({ accountId, keys, manageable }: { accountId: string; keys: ApiKey[]; manageable: boolean }) {
   const { t } = useTranslation();
   const revoke = useRevokeApiKey(accountId);
   const [confirming, setConfirming] = useState<ApiKey | null>(null);
@@ -205,7 +216,7 @@ function KeyTable({ accountId, keys }: { accountId: string; keys: ApiKey[] }) {
                     <Chip size="small" variant="outlined" color={stateColor[state]} label={t(`serviceAccounts.${state}`)} />
                   </TableCell>
                   <TableCell align="right">
-                    {state !== 'revoked' && (
+                    {manageable && state !== 'revoked' && (
                       <Button size="small" color="error" onClick={() => setConfirming(k)}>
                         {t('serviceAccounts.revoke')}
                       </Button>

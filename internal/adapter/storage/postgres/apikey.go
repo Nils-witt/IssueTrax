@@ -79,22 +79,34 @@ func (r *APIKeyRepository) ListByUser(ctx context.Context, user domain.UserID) (
 	return keys, nil
 }
 
-// Update stores the usage and revocation times of key.
-func (r *APIKeyRepository) Update(ctx context.Context, k domain.APIKey) error {
-	n, err := r.db.queries(ctx).UpdateAPIKey(ctx, sqlc.UpdateAPIKeyParams{
-		ID:         uuid.UUID(k.ID),
-		LastUsedAt: k.LastUsedAt,
-		RevokedAt:  k.RevokedAt,
-	})
+// TouchLastUsed records a use of the key at the given time; unknown and revoked keys
+// are left alone.
+func (r *APIKeyRepository) TouchLastUsed(ctx context.Context, id domain.APIKeyID, at time.Time) error {
+	err := r.db.queries(ctx).TouchAPIKeyLastUsed(ctx, sqlc.TouchAPIKeyLastUsedParams{ID: uuid.UUID(id), LastUsedAt: &at})
 	if err != nil {
-		return fmt.Errorf("update api key: %w", err)
-	}
-
-	if n == 0 {
-		return domain.ErrAPIKeyNotFound
+		return fmt.Errorf("record api key use: %w", err)
 	}
 
 	return nil
+}
+
+// Revoke marks the key revoked at the given time unless it already is and returns when
+// it was revoked.
+func (r *APIKeyRepository) Revoke(ctx context.Context, id domain.APIKeyID, at time.Time) (time.Time, error) {
+	revokedAt, err := r.db.queries(ctx).RevokeAPIKey(ctx, sqlc.RevokeAPIKeyParams{ID: uuid.UUID(id), RevokedAt: at})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, domain.ErrAPIKeyNotFound
+	}
+
+	if err != nil {
+		return time.Time{}, fmt.Errorf("revoke api key: %w", err)
+	}
+
+	if revokedAt == nil {
+		return time.Time{}, errors.New("revoke api key: no revocation time stored")
+	}
+
+	return *revokedAt, nil
 }
 
 func oneAPIKey(row sqlc.ApiKey, err error) (domain.APIKey, error) {

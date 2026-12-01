@@ -176,3 +176,103 @@ func TestGrant_String(t *testing.T) {
 		}
 	}
 }
+
+func TestGrant_CheckGrantableBy(t *testing.T) {
+	t.Parallel()
+
+	closed, open, child := domain.StorageID{1}, domain.StorageID{2}, domain.StorageID{3}
+	paths := map[domain.StorageID][]domain.StorageID{closed: {closed}, open: {open}, child: {open, child}}
+
+	// An editor of TRAX and of the storage "open" (and so of its child),
+	// without any role in OPS or "closed".
+	person := domain.PersonGrant(
+		map[domain.ProjectKey]domain.ProjectRole{"TRAX": domain.ProjectRoleEditor},
+		map[domain.StorageID]domain.ProjectRole{open: domain.ProjectRoleEditor},
+	)
+
+	storages := func(t *testing.T, scopes []string, all bool, ids ...domain.StorageID) domain.Grant {
+		t.Helper()
+
+		raw := make([]string, 0, len(ids))
+		for _, id := range ids {
+			raw = append(raw, id.String())
+		}
+
+		g, err := domain.NewGrant(domain.GrantParams{Scopes: scopes, AllProjects: true, AllStorages: all, Storages: raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return g
+	}
+
+	tests := []struct {
+		name  string
+		grant domain.Grant
+		want  map[string]string
+	}{
+		{name: "global scopes reach everything", grant: grant(t, false, []string{"catalog:write", "users:read"}, true, nil)},
+		{name: "what the role allows", grant: grant(t, false, []string{"issues:write"}, false, []string{"TRAX"})},
+		{
+			name: "above the role", grant: grant(t, false, []string{"projects:write"}, false, []string{"TRAX"}),
+			want: map[string]string{"projects": domain.FieldOutOfRange},
+		},
+		{
+			name: "project without a role", grant: grant(t, false, []string{"issues:read"}, false, []string{"TRAX", "OPS"}),
+			want: map[string]string{"projects": domain.FieldOutOfRange},
+		},
+		{
+			name: "every project", grant: grant(t, false, []string{"issues:read"}, true, nil),
+			want: map[string]string{"projects": domain.FieldOutOfRange},
+		},
+		{
+			name: "every scope everywhere", grant: domain.FullGrant(),
+			want: map[string]string{"projects": domain.FieldOutOfRange, "storages": domain.FieldOutOfRange},
+		},
+		{name: "storage read within a role", grant: storages(t, []string{"storage:read"}, false, open, child)},
+		{
+			// A key with storage:write is maintainer there; the editor is not.
+			name: "storage write above the role", grant: storages(t, []string{"storage:write"}, false, child),
+			want: map[string]string{"storages": domain.FieldOutOfRange},
+		},
+		{
+			name: "storage without a role", grant: storages(t, []string{"storage:read"}, false, closed),
+			want: map[string]string{"storages": domain.FieldOutOfRange},
+		},
+		{
+			name: "every storage", grant: storages(t, []string{"storage:read"}, true),
+			want: map[string]string{"storages": domain.FieldOutOfRange},
+		},
+		{
+			name: "unknown storage", grant: storages(t, []string{"storage:read"}, false, domain.StorageID{9}),
+			want: map[string]string{"storages": domain.FieldOutOfRange},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tt.grant.CheckGrantableBy(person, paths)
+			if tt.want == nil {
+				if err != nil {
+					t.Fatalf("CheckGrantableBy() = %v, want nil", err)
+				}
+
+				return
+			}
+
+			wantFields(t, err, tt.want)
+		})
+	}
+
+	t.Run("admins may grant anything", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tt := range tests {
+			if err := tt.grant.CheckGrantableBy(domain.FullGrant(), paths); err != nil && tt.name != "unknown storage" {
+				t.Errorf("%s: CheckGrantableBy(admin) = %v", tt.name, err)
+			}
+		}
+	})
+}

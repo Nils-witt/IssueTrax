@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"time"
 
 	"nilswitt.dev/issuetrax/internal/core/domain"
 	"nilswitt.dev/issuetrax/internal/core/port"
@@ -77,20 +78,40 @@ func (r *APIKeyRepository) ListByUser(_ context.Context, user domain.UserID) ([]
 	return keys, nil
 }
 
-// Update stores the usage and revocation times of key.
-func (r *APIKeyRepository) Update(_ context.Context, key domain.APIKey) error {
+// TouchLastUsed records a use of the key at the given time; unknown and revoked keys
+// are left alone.
+func (r *APIKeyRepository) TouchLastUsed(_ context.Context, id domain.APIKeyID, at time.Time) error {
 	r.s.mu.Lock()
 	defer r.s.mu.Unlock()
 
-	k, ok := r.s.data.apiKeys[key.ID]
-	if !ok {
-		return domain.ErrAPIKeyNotFound
+	k, ok := r.s.data.apiKeys[id]
+	if !ok || k.RevokedAt != nil {
+		return nil
 	}
 
-	k.LastUsedAt, k.RevokedAt = key.LastUsedAt, key.RevokedAt
-	r.s.data.apiKeys[key.ID] = cloneAPIKey(k)
+	k.LastUsedAt = &at
+	r.s.data.apiKeys[id] = cloneAPIKey(k)
 
 	return nil
+}
+
+// Revoke marks the key revoked at the given time unless it already is and returns when
+// it was revoked.
+func (r *APIKeyRepository) Revoke(_ context.Context, id domain.APIKeyID, at time.Time) (time.Time, error) {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+
+	k, ok := r.s.data.apiKeys[id]
+	if !ok {
+		return time.Time{}, domain.ErrAPIKeyNotFound
+	}
+
+	if k.RevokedAt == nil {
+		k.RevokedAt = &at
+		r.s.data.apiKeys[id] = cloneAPIKey(k)
+	}
+
+	return *k.RevokedAt, nil
 }
 
 // cloneAPIKey copies k's pointer and slice fields so stored keys never

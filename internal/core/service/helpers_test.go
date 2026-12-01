@@ -117,6 +117,7 @@ func newFixture(t *testing.T) *fixture {
 		Sessions:          memory.NewSessionRepository(store),
 		APIKeys:           memory.NewAPIKeyRepository(store),
 		Grants:            memory.NewGrantRepository(store),
+		Owners:            memory.NewOwnerRepository(store),
 		Audit:             memory.NewAuditRepository(store),
 		PushSubscriptions: memory.NewPushSubscriptionRepository(store),
 	}

@@ -138,6 +138,10 @@ export interface ServiceAccount extends User {
   name: string;
   createdAt: string;
   grant: Grant;
+  /** The person who created the account; null for accounts created before owners were recorded. */
+  ownerId: string | null;
+  /** Whether the viewer may change the grant and keys: the owner and admins may. */
+  manageable: boolean;
 }
 
 export interface ApiKey {

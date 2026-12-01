@@ -109,3 +109,33 @@ func TestAPIKey_Lifecycle(t *testing.T) {
 		t.Fatalf("after Revoke: %+v", k)
 	}
 }
+
+func TestServiceAccount_ManageableBy(t *testing.T) {
+	t.Parallel()
+
+	owner := domain.User{ID: domain.UserID{1}, Issuer: "https://idp"}
+	other := domain.User{ID: domain.UserID{2}, Issuer: "https://idp"}
+	admin := domain.User{ID: domain.UserID{3}, Issuer: "https://idp", Admin: true}
+	bot := domain.User{ID: domain.UserID{4}, Issuer: domain.ServiceAccountIssuer}
+
+	owned := domain.ServiceAccount{Owner: &owner.ID}
+	unowned := domain.ServiceAccount{}
+
+	for _, tt := range []struct {
+		name    string
+		account domain.ServiceAccount
+		actor   domain.User
+		want    bool
+	}{
+		{name: "owner", account: owned, actor: owner, want: true},
+		{name: "other person", account: owned, actor: other},
+		{name: "admin", account: owned, actor: admin, want: true},
+		{name: "service account", account: domain.ServiceAccount{Owner: &bot.ID}, actor: bot},
+		{name: "no owner, person", account: unowned, actor: owner},
+		{name: "no owner, admin", account: unowned, actor: admin, want: true},
+	} {
+		if got := tt.account.ManageableBy(tt.actor); got != tt.want {
+			t.Errorf("%s: ManageableBy() = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}

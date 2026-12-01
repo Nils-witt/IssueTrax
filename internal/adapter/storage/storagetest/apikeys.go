@@ -60,17 +60,43 @@ func testAPIKeysLifecycle(t *testing.T, newRepos NewRepositories) {
 	_, err = r.APIKeys.GetByHash(ctx, []byte("unknown"))
 	wantErr(t, err, domain.ErrAPIKeyNotFound)
 
-	used, revoked := now.Add(time.Minute), now.Add(2*time.Minute)
-	k.LastUsedAt, k.RevokedAt = &used, &revoked
-	must(t, r.APIKeys.Update(ctx, k))
+	used := now.Add(time.Minute)
+	must(t, r.APIKeys.TouchLastUsed(ctx, k.ID, used))
+
+	k.LastUsedAt = &used
 
 	got, err = r.APIKeys.Get(ctx, k.ID)
 	if err != nil || !equalAPIKeys(got, k) {
-		t.Fatalf("after Update() = %+v, %v; want %+v", got, err, k)
+		t.Fatalf("after TouchLastUsed() = %+v, %v; want %+v", got, err, k)
 	}
 
-	k.ID = domain.APIKeyID(newID())
-	wantErr(t, r.APIKeys.Update(ctx, k), domain.ErrAPIKeyNotFound)
+	revoked := now.Add(2 * time.Minute)
+
+	at, err := r.APIKeys.Revoke(ctx, k.ID, revoked)
+	if err != nil || !at.Equal(revoked) {
+		t.Fatalf("Revoke() = %v, %v; want %v", at, err, revoked)
+	}
+
+	k.RevokedAt = &revoked
+
+	// Revocation is final: revoking again keeps the first time, and a
+	// later use is not recorded and cannot clear it.
+	at, err = r.APIKeys.Revoke(ctx, k.ID, now.Add(3*time.Minute))
+	if err != nil || !at.Equal(revoked) {
+		t.Fatalf("second Revoke() = %v, %v; want the first time %v", at, err, revoked)
+	}
+
+	must(t, r.APIKeys.TouchLastUsed(ctx, k.ID, now.Add(4*time.Minute)))
+
+	got, err = r.APIKeys.Get(ctx, k.ID)
+	if err != nil || !equalAPIKeys(got, k) {
+		t.Fatalf("after revoking = %+v, %v; want %+v", got, err, k)
+	}
+
+	unknown := domain.APIKeyID(newID())
+	_, err = r.APIKeys.Revoke(ctx, unknown, revoked)
+	wantErr(t, err, domain.ErrAPIKeyNotFound)
+	must(t, r.APIKeys.TouchLastUsed(ctx, unknown, used))
 }
 
 func testAPIKeysListByUser(t *testing.T, newRepos NewRepositories) {
@@ -128,6 +154,39 @@ func testGrantsGetAndPut(t *testing.T, newRepos NewRepositories) {
 	}
 
 	none, err := r.Grants.GetMany(ctx, nil)
+	if err != nil || len(none) != 0 {
+		t.Fatalf("GetMany(nil) = %+v, %v", none, err)
+	}
+}
+
+func testOwnersGetAndPut(t *testing.T, newRepos NewRepositories) {
+	t.Helper()
+
+	r := newRepos(t)
+	ctx := t.Context()
+	ada, bob := user(t, r, "ada"), user(t, r, "bob")
+	ci, ops := serviceAccount(t, r, "ci"), serviceAccount(t, r, "ops")
+
+	got, err := r.Owners.GetMany(ctx, []domain.UserID{ci.ID, ops.ID})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("GetMany(no owners) = %+v, %v; want empty", got, err)
+	}
+
+	must(t, r.Owners.Put(ctx, ci.ID, ada.ID))
+	must(t, r.Owners.Put(ctx, ops.ID, ada.ID))
+	must(t, r.Owners.Put(ctx, ops.ID, bob.ID))
+
+	got, err = r.Owners.GetMany(ctx, []domain.UserID{ci.ID, ops.ID, ada.ID})
+	must(t, err)
+
+	if len(got) != 2 || got[ci.ID] != ada.ID || got[ops.ID] != bob.ID {
+		t.Fatalf("GetMany() = %+v, want ci owned by ada and ops by bob", got)
+	}
+
+	wantErr(t, r.Owners.Put(ctx, domain.UserID(newID()), ada.ID), domain.ErrUserNotFound)
+	wantErr(t, r.Owners.Put(ctx, ci.ID, domain.UserID(newID())), domain.ErrUserNotFound)
+
+	none, err := r.Owners.GetMany(ctx, nil)
 	if err != nil || len(none) != 0 {
 		t.Fatalf("GetMany(nil) = %+v, %v", none, err)
 	}

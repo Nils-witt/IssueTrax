@@ -340,6 +340,88 @@ func (g Grant) CheckWithin(limit Grant) error {
 	return f.err()
 }
 
+// CheckGrantableBy returns a validation error unless a person who may do
+// what actor allows (domain.FullGrant for admins, else their PersonGrant)
+// may give a service account g: a service account must never reach more
+// than the person granting it.
+//
+//   - Project-bound scopes need every listed project to allow each of them
+//     to the actor (by role), and AllProjects needs the actor to reach every
+//     project.
+//   - Storage scopes make a service account maintainer (storage:write) or
+//     viewer (storage:read) of the storages it reaches (see StorageRoleIn),
+//     so the actor needs at least that role on every listed storage, and
+//     AllStorages needs the actor to reach every storage. storagePaths maps
+//     each listed storage to its path (ancestors from the root, then
+//     itself); missing storages are out of range.
+//
+// Global scopes pass. The error marks "projects" and/or "storages" with
+// FieldOutOfRange.
+func (g Grant) CheckGrantableBy(actor Grant, storagePaths map[StorageID][]StorageID) error {
+	f := fieldErrors{}
+
+	var projectScopes []Scope
+
+	storageNeed := ProjectRoleNone
+
+	for _, s := range AllScopes {
+		switch {
+		case !g.Allows(s):
+		case s.ProjectBound():
+			projectScopes = append(projectScopes, s)
+		case s == ScopeStorageWrite:
+			storageNeed = ProjectRoleMaintainer
+		case s == ScopeStorageRead && storageNeed == ProjectRoleNone:
+			storageNeed = ProjectRoleViewer
+		}
+	}
+
+	if len(projectScopes) > 0 && !projectsGrantable(g, actor, projectScopes) {
+		f.add("projects", FieldOutOfRange)
+	}
+
+	if storageNeed != ProjectRoleNone && !storagesGrantable(g, actor, storageNeed, storagePaths) {
+		f.add("storages", FieldOutOfRange)
+	}
+
+	return f.err()
+}
+
+// projectsGrantable reports whether actor may hand out scopes in every
+// project g reaches.
+func projectsGrantable(g, actor Grant, scopes []Scope) bool {
+	if g.AllProjects {
+		return actor.AllProjects && actor.ProjectRoles == nil
+	}
+
+	for _, p := range g.Projects {
+		for _, s := range scopes {
+			if !actor.Allowed(s, p) {
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
+// storagesGrantable reports whether actor has at least need in every
+// storage g reaches.
+func storagesGrantable(g, actor Grant, need ProjectRole, paths map[StorageID][]StorageID) bool {
+	if g.AllStorages {
+		return actor.AllStorages && actor.StorageRoles == nil
+	}
+
+	for _, id := range g.Storages {
+		path, ok := paths[id]
+		if !ok || !actor.StorageRoleIn(path).AtLeast(need) {
+			return false
+		}
+	}
+
+	return true
+}
+
 // Equal reports whether g and o grant the same.
 func (g Grant) Equal(o Grant) bool {
 	return g.AllScopes == o.AllScopes && g.AllProjects == o.AllProjects &&

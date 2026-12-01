@@ -1,6 +1,7 @@
 package service_test
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/issuetrax/internal/core/domain"
+	"nilswitt.dev/issuetrax/internal/core/port"
 	"nilswitt.dev/issuetrax/internal/core/service"
 )
 
@@ -23,11 +25,11 @@ func (f *authFixture) addBot(t *testing.T, name string) domain.User {
 	return bot.User
 }
 
-// grantBot replaces what the service account bot may do, as actor.
+// grantBot replaces what the service account bot may do, as the admin actor.
 func (f *authFixture) grantBot(t *testing.T, actor, bot domain.User, grant domain.Grant) {
 	t.Helper()
 
-	if _, err := f.accounts.SetGrant(t.Context(), actor, bot.ID, grant); err != nil {
+	if _, err := f.accounts.SetGrant(t.Context(), actor, domain.FullGrant(), bot.ID, grant); err != nil {
 		t.Fatalf("grant %s: %v", bot.DisplayName, err)
 	}
 }
@@ -49,7 +51,7 @@ func TestBotService_Create(t *testing.T) {
 	t.Parallel()
 
 	f := newAuthFixture(t)
-	ada := f.addUser(t, "ada")
+	ada := f.addAdmin(t, "ada")
 
 	created, err := f.accounts.Create(t.Context(), ada, "Bot-CI")
 	if err != nil {
@@ -87,7 +89,7 @@ func TestBotService_CreateKey(t *testing.T) {
 	t.Parallel()
 
 	f := newAuthFixture(t)
-	ada := f.addUser(t, "ada")
+	ada := f.addAdmin(t, "ada")
 	bot := f.addBot(t, "ci")
 	exp := testNow.Add(24 * time.Hour)
 
@@ -123,7 +125,7 @@ func TestBotService_RevokeKey(t *testing.T) {
 	t.Parallel()
 
 	f := newAuthFixture(t)
-	ada := f.addUser(t, "ada")
+	ada := f.addAdmin(t, "ada")
 	bot, other := f.addBot(t, "ci"), f.addBot(t, "other")
 
 	key, _, err := f.accounts.CreateKey(t.Context(), ada, bot.ID, "deploy", nil, domain.FullGrant())
@@ -151,7 +153,7 @@ func TestAuthService_AuthenticateAPIKey(t *testing.T) {
 	t.Parallel()
 
 	f := newAuthFixture(t)
-	ada := f.addUser(t, "ada")
+	ada := f.addAdmin(t, "ada")
 	bot := f.addBot(t, "ci")
 	exp := testNow.Add(time.Hour)
 
@@ -192,7 +194,7 @@ func TestAuthService_AuthenticateAPIKey_RejectsPeople(t *testing.T) {
 	t.Parallel()
 
 	f := newAuthFixture(t)
-	ada := f.addUser(t, "ada")
+	ada := f.addAdmin(t, "ada")
 
 	// A key can only be created for service accounts; plant one directly.
 	token := "itx_" + strings.Repeat("a", 43)
@@ -214,13 +216,13 @@ func TestBotService_SetGrant(t *testing.T) {
 	t.Parallel()
 
 	f := newAuthFixture(t)
-	ada := f.addUser(t, "ada")
+	ada := f.addAdmin(t, "ada")
 	bot := f.addBot(t, "ci")
 	f.addProject(t, "TRAX", "IssueTrax")
 
 	grant := mustGrant(t, false, []string{"issues:write"}, false, []string{"trax"})
 
-	got, err := f.accounts.SetGrant(t.Context(), ada, bot.ID, grant)
+	got, err := f.accounts.SetGrant(t.Context(), ada, domain.FullGrant(), bot.ID, grant)
 	if err != nil || got.User.ID != bot.ID || !got.Grant.Equal(grant) {
 		t.Fatalf("SetGrant() = %+v, %v", got, err)
 	}
@@ -234,13 +236,13 @@ func TestBotService_SetGrant(t *testing.T) {
 		t.Fatalf("scopes = %v, want %v (write implies read)", list[0].Grant.Scopes, want)
 	}
 
-	_, err = f.accounts.SetGrant(t.Context(), ada, bot.ID, mustGrant(t, true, nil, false, []string{"TRAX", "NOPE"}))
+	_, err = f.accounts.SetGrant(t.Context(), ada, domain.FullGrant(), bot.ID, mustGrant(t, true, nil, false, []string{"TRAX", "NOPE"}))
 	wantField(t, err, "projects.0", domain.FieldUnknown)
 
-	_, err = f.accounts.SetGrant(t.Context(), bot, bot.ID, domain.FullGrant())
+	_, err = f.accounts.SetGrant(t.Context(), bot, domain.FullGrant(), bot.ID, domain.FullGrant())
 	wantCode(t, err, domain.CodeSessionRequired)
 
-	_, err = f.accounts.SetGrant(t.Context(), ada, ada.ID, domain.FullGrant())
+	_, err = f.accounts.SetGrant(t.Context(), ada, domain.FullGrant(), ada.ID, domain.FullGrant())
 	wantCode(t, err, domain.CodeServiceAccountNotFound)
 
 	entries := f.auditLog(t)
@@ -255,7 +257,7 @@ func TestBotService_CreateKey_GrantWithinAccount(t *testing.T) {
 	t.Parallel()
 
 	f := newAuthFixture(t)
-	ada := f.addUser(t, "ada")
+	ada := f.addAdmin(t, "ada")
 	bot := f.addBot(t, "ci")
 	f.addProject(t, "TRAX", "IssueTrax")
 	f.addProject(t, "OPS", "Operations")
@@ -283,7 +285,7 @@ func TestAuthService_AuthenticateAPIKey_EffectiveGrant(t *testing.T) {
 	t.Parallel()
 
 	f := newAuthFixture(t)
-	ada := f.addUser(t, "ada")
+	ada := f.addAdmin(t, "ada")
 	bot := f.addBot(t, "ci")
 	f.addProject(t, "TRAX", "IssueTrax")
 	f.addProject(t, "OPS", "Operations")
@@ -317,4 +319,201 @@ func TestAuthService_AuthenticateAPIKey_EffectiveGrant(t *testing.T) {
 	if !grant.Equal(want) {
 		t.Fatalf("after narrowing, grant = %+v, want %+v", grant, want)
 	}
+}
+
+func TestBotService_OnlyOwnerOrAdminManages(t *testing.T) {
+	t.Parallel()
+
+	f := newAuthFixture(t)
+	bob, eve, root := f.addUser(t, "bob"), f.addUser(t, "eve"), f.addAdmin(t, "root")
+	f.addProject(t, "TRAX", "IssueTrax")
+
+	created, err := f.accounts.Create(t.Context(), bob, "ci")
+	if err != nil || created.Owner == nil || *created.Owner != bob.ID {
+		t.Fatalf("Create() = %+v, %v; want owned by bob", created, err)
+	}
+
+	bot := created.User
+	bobGrant := domain.PersonGrant(map[domain.ProjectKey]domain.ProjectRole{"TRAX": domain.ProjectRoleEditor}, nil)
+	issues := mustGrant(t, false, []string{"issues:write"}, false, []string{"TRAX"})
+
+	if _, err := f.accounts.SetGrant(t.Context(), bob, bobGrant, bot.ID, issues); err != nil {
+		t.Fatalf("owner SetGrant() = %v", err)
+	}
+
+	key, _, err := f.accounts.CreateKey(t.Context(), bob, bot.ID, "deploy", nil, domain.FullGrant())
+	if err != nil {
+		t.Fatalf("owner CreateKey() = %v", err)
+	}
+
+	// Another person may neither widen, mint keys for nor revoke keys of
+	// bob's account, even with the same roles.
+	_, err = f.accounts.SetGrant(t.Context(), eve, bobGrant, bot.ID, issues)
+	wantCode(t, err, domain.CodeServiceAccountOwner)
+
+	_, _, err = f.accounts.CreateKey(t.Context(), eve, bot.ID, "stolen", nil, domain.FullGrant())
+	wantCode(t, err, domain.CodeServiceAccountOwner)
+
+	_, err = f.accounts.RevokeKey(t.Context(), eve, bot.ID, key.ID)
+	wantCode(t, err, domain.CodeServiceAccountOwner)
+
+	// A forged Admin flag on the actor does not count: the stored user does.
+	forged := eve
+	forged.Admin = true
+
+	_, err = f.accounts.RevokeKey(t.Context(), forged, bot.ID, key.ID)
+	wantCode(t, err, domain.CodeServiceAccountOwner)
+
+	if _, err := f.accounts.RevokeKey(t.Context(), root, bot.ID, key.ID); err != nil {
+		t.Fatalf("admin RevokeKey() = %v", err)
+	}
+
+	list, err := f.accounts.List(t.Context())
+	if err != nil || len(list) != 1 || list[0].Owner == nil || *list[0].Owner != bob.ID {
+		t.Fatalf("List() = %+v, %v; want the owner", list, err)
+	}
+}
+
+// Accounts without a recorded owner (created before owners were kept) are
+// managed by admins only.
+func TestBotService_UnownedAccountsAreAdminOnly(t *testing.T) {
+	t.Parallel()
+
+	f := newAuthFixture(t)
+	bob, root := f.addUser(t, "bob"), f.addAdmin(t, "root")
+	f.addProject(t, "TRAX", "IssueTrax")
+
+	bobGrant := domain.PersonGrant(map[domain.ProjectKey]domain.ProjectRole{"TRAX": domain.ProjectRoleEditor}, nil)
+	issues := mustGrant(t, false, []string{"issues:write"}, false, []string{"TRAX"})
+
+	legacy, err := domain.NewServiceAccount(domain.UserID(uuid.New()), "legacy", testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.repos.Users.Create(t.Context(), legacy); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = f.accounts.SetGrant(t.Context(), bob, bobGrant, legacy.ID, issues)
+	wantCode(t, err, domain.CodeServiceAccountOwner)
+
+	if _, err := f.accounts.SetGrant(t.Context(), root, domain.FullGrant(), legacy.ID, issues); err != nil {
+		t.Fatalf("admin SetGrant(legacy) = %v", err)
+	}
+}
+
+func TestBotService_SetGrant_LimitedToActor(t *testing.T) {
+	t.Parallel()
+
+	f := newAuthFixture(t)
+	bob := f.addUser(t, "bob")
+	f.addProject(t, "TRAX", "IssueTrax")
+	f.addProject(t, "OPS", "Operations")
+	open, closed := f.addStorage(t, nil, "Open"), f.addStorage(t, nil, "Closed")
+
+	created, err := f.accounts.Create(t.Context(), bob, "ci")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bot := created.User
+	// bob edits TRAX and the storage Open; he has no role in OPS or Closed.
+	bobGrant := domain.PersonGrant(
+		map[domain.ProjectKey]domain.ProjectRole{"TRAX": domain.ProjectRoleEditor},
+		map[domain.StorageID]domain.ProjectRole{open.ID: domain.ProjectRoleEditor},
+	)
+
+	storageGrant := func(scope string, ids ...domain.StorageID) domain.Grant {
+		raw := make([]string, 0, len(ids))
+		for _, id := range ids {
+			raw = append(raw, id.String())
+		}
+
+		g, err := domain.NewGrant(domain.GrantParams{Scopes: []string{scope}, Storages: raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return g
+	}
+
+	for _, ok := range []domain.Grant{
+		mustGrant(t, false, []string{"issues:write"}, false, []string{"TRAX"}),
+		storageGrant("storage:read", open.ID),
+	} {
+		if _, err := f.accounts.SetGrant(t.Context(), bob, bobGrant, bot.ID, ok); err != nil {
+			t.Fatalf("SetGrant(%s) = %v, want allowed", ok, err)
+		}
+	}
+
+	for _, tt := range []struct {
+		grant domain.Grant
+		field string
+	}{
+		{mustGrant(t, true, nil, true, nil), "projects"},
+		{mustGrant(t, false, []string{"issues:read"}, false, []string{"OPS"}), "projects"},
+		{mustGrant(t, false, []string{"projects:write"}, false, []string{"TRAX"}), "projects"},
+		{storageGrant("storage:read", closed.ID), "storages"},
+		{storageGrant("storage:write", open.ID), "storages"},
+	} {
+		_, err := f.accounts.SetGrant(t.Context(), bob, bobGrant, bot.ID, tt.grant)
+		wantField(t, err, tt.field, domain.FieldOutOfRange)
+	}
+}
+
+// revokeDuringGrantLookup runs revoke once, the first time the grants of an
+// account are read: between an API key lookup and its usage write.
+type revokeDuringGrantLookup struct {
+	port.ServiceAccountGrantRepository
+
+	revoke func()
+}
+
+func (r *revokeDuringGrantLookup) GetMany(ctx context.Context, accounts []domain.UserID) (map[domain.UserID]domain.Grant, error) {
+	if revoke := r.revoke; revoke != nil {
+		r.revoke = nil
+		revoke()
+	}
+
+	return r.ServiceAccountGrantRepository.GetMany(ctx, accounts)
+}
+
+func TestAuthService_AuthenticateAPIKey_UseCannotUndoRevocation(t *testing.T) {
+	t.Parallel()
+
+	f := newAuthFixture(t)
+	ada := f.addAdmin(t, "ada")
+	bot := f.addBot(t, "ci")
+	f.grantBot(t, ada, bot, domain.FullGrant())
+
+	key, token, err := f.accounts.CreateKey(t.Context(), ada, bot.ID, "deploy", nil, domain.FullGrant())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	grants := &revokeDuringGrantLookup{ServiceAccountGrantRepository: f.repos.Grants}
+	grants.revoke = func() {
+		if _, err := f.accounts.RevokeKey(t.Context(), ada, bot.ID, key.ID); err != nil {
+			t.Errorf("RevokeKey() = %v", err)
+		}
+	}
+
+	repos := f.repos
+	repos.Grants = grants
+	auth := service.NewAuthService(repos, f.idp, service.WithClock(func() time.Time { return testNow }))
+
+	// The key was read before the revocation; this request may still pass,
+	// but its usage write must not clear the revocation.
+	if _, _, err := auth.AuthenticateAPIKey(t.Context(), token); err != nil {
+		t.Fatalf("in-flight AuthenticateAPIKey() = %v", err)
+	}
+
+	stored, err := f.repos.APIKeys.Get(t.Context(), key.ID)
+	if err != nil || !stored.Revoked() {
+		t.Fatalf("stored key = %+v, %v; want still revoked", stored, err)
+	}
+
+	_, _, err = f.auth.AuthenticateAPIKey(t.Context(), token)
+	wantCode(t, err, domain.CodeInvalidAPIKey)
 }

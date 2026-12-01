@@ -26,16 +26,17 @@ type apiKeyBody struct {
 
 const fullGrant = `{"allScopes":true,"allProjects":true}`
 
-// newBot uses the signed-in client c to create the service account name,
-// grant it everything and create a key for it, and returns the account and
-// the key with its token.
+// newBot uses the signed-in client c to create the service account name
+// (owned by c's person), has an admin grant it everything and creates a key
+// for it as c, and returns the account and the key with its token.
 func (e *testEnv) newBot(t *testing.T, c *http.Client, name string) (serviceAccountBody, apiKeyBody) {
 	t.Helper()
 
 	return e.newGrantedBot(t, c, name, fullGrant, "")
 }
 
-// newGrantedBot is like newBot but grants the account accountGrant and the
+// newGrantedBot is like newBot but grants the account accountGrant (as an
+// admin, since people may only grant what they may do themselves) and the
 // key keyGrant (JSON; empty for a key that inherits everything).
 func (e *testEnv) newGrantedBot(t *testing.T, c *http.Client, name, accountGrant, keyGrant string) (serviceAccountBody, apiKeyBody) {
 	t.Helper()
@@ -46,7 +47,7 @@ func (e *testEnv) newGrantedBot(t *testing.T, c *http.Client, name, accountGrant
 	var bot serviceAccountBody
 	r.json(t, &bot)
 
-	wantStatus(t, e.do(t, c, http.MethodPut, "/api/service-accounts/"+bot.ID+"/grant", accountGrant), http.StatusOK)
+	wantStatus(t, e.do(t, e.adminClient(t), http.MethodPut, "/api/service-accounts/"+bot.ID+"/grant", accountGrant), http.StatusOK)
 
 	body := `{"name":"ci key"}`
 	if keyGrant != "" {
@@ -64,6 +65,22 @@ func (e *testEnv) newGrantedBot(t *testing.T, c *http.Client, name, accountGrant
 	r.json(t, &key)
 
 	return bot, key
+}
+
+// adminClient signs a new client in as the admin "root" without changing
+// who later logins in the test sign in as.
+func (e *testEnv) adminClient(t *testing.T) *http.Client {
+	t.Helper()
+
+	subject, groups := e.idp.subject, e.idp.groups
+	e.idp.subject, e.idp.groups = "root", []string{testAdminGroup}
+
+	c := newClient(t)
+	e.login(t, c, "/")
+
+	e.idp.subject, e.idp.groups = subject, groups
+
+	return c
 }
 
 func TestServiceAccounts_Create(t *testing.T) {
@@ -391,4 +408,82 @@ func TestServiceAccounts_UngrantedKeyCanOnlyIntrospect(t *testing.T) {
 
 	wantStatus(t, env.do(t, anon, http.MethodGet, "/api/me", "", bearer...), http.StatusOK)
 	wantStatus(t, env.do(t, anon, http.MethodGet, "/api/projects", "", bearer...), http.StatusForbidden)
+}
+
+func TestServiceAccounts_PeopleGrantOnlyWhatTheyMay(t *testing.T) {
+	t.Parallel()
+
+	env := newTestEnv(t)
+	ada, _ := env.loginAs(t, "ada")
+	wantStatus(t, env.do(t, ada, http.MethodPost, "/api/projects", `{"key":"TRAX","name":"IssueTrax","defaultRole":"none"}`),
+		http.StatusCreated)
+
+	eve, eveID := env.loginAs(t, "eve")
+
+	r := env.do(t, eve, http.MethodPost, "/api/service-accounts", `{"name":"evebot"}`)
+	wantStatus(t, r, http.StatusCreated)
+
+	var bot struct {
+		serviceAccountBody
+
+		OwnerID    *string `json:"ownerId"`
+		Manageable bool    `json:"manageable"`
+	}
+	r.json(t, &bot)
+
+	if bot.OwnerID == nil || *bot.OwnerID != eveID || !bot.Manageable {
+		t.Fatalf("created account = %+v, want owned and manageable by eve", bot)
+	}
+
+	grant := "/api/service-accounts/" + bot.ID + "/grant"
+
+	// eve has no role in TRAX and no admin rights: she cannot hand her
+	// account access to it, nor to every project or storage.
+	for _, body := range []string{
+		`{"allScopes":true,"allProjects":true}`,
+		`{"scopes":["issues:read"],"projects":["TRAX"]}`,
+	} {
+		r = env.do(t, eve, http.MethodPut, grant, body)
+		wantError(t, r, http.StatusUnprocessableEntity, "validation_failed")
+
+		if !strings.Contains(r.body, `"projects":"out_of_range"`) {
+			t.Fatalf("PUT grant %s = %s, want projects out of range", body, r.body)
+		}
+	}
+
+	wantStatus(t, env.do(t, eve, http.MethodPut, grant, `{"scopes":["catalog:read"]}`), http.StatusOK)
+
+	r = env.do(t, eve, http.MethodPost, "/api/service-accounts/"+bot.ID+"/keys", `{"name":"k"}`)
+	wantStatus(t, r, http.StatusCreated)
+
+	var key apiKeyBody
+	r.json(t, &key)
+
+	// ada may not manage eve's account, even though she maintains TRAX.
+	wantError(t, env.do(t, ada, http.MethodPut, grant, `{"scopes":["issues:read"],"projects":["TRAX"]}`),
+		http.StatusForbidden, "service_account_owner_required")
+	wantError(t, env.do(t, ada, http.MethodPost, "/api/service-accounts/"+bot.ID+"/keys", `{"name":"mine"}`),
+		http.StatusForbidden, "service_account_owner_required")
+	wantError(t, env.do(t, ada, http.MethodDelete, "/api/service-accounts/"+bot.ID+"/keys/"+key.ID, ""),
+		http.StatusForbidden, "service_account_owner_required")
+
+	r = env.do(t, ada, http.MethodGet, "/api/service-accounts", "")
+	wantStatus(t, r, http.StatusOK)
+
+	if !strings.Contains(r.body, `"ownerId":"`+eveID+`","manageable":false`) {
+		t.Fatalf("GET /api/service-accounts as ada = %s, want eve's account not manageable", r.body)
+	}
+
+	// A maintainer may give their own account full access to their project.
+	r = env.do(t, ada, http.MethodPost, "/api/service-accounts", `{"name":"adabot"}`)
+	wantStatus(t, r, http.StatusCreated)
+
+	var own serviceAccountBody
+	r.json(t, &own)
+	wantStatus(t, env.do(t, ada, http.MethodPut, "/api/service-accounts/"+own.ID+"/grant",
+		`{"allScopes":true,"projects":["TRAX"],"allStorages":false}`), http.StatusOK)
+
+	// The admin may manage every account.
+	wantStatus(t, env.do(t, env.adminClient(t), http.MethodDelete, "/api/service-accounts/"+bot.ID+"/keys/"+key.ID, ""),
+		http.StatusNoContent)
 }

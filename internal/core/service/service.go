@@ -44,6 +44,8 @@ type Repositories struct {
 	APIKeys          port.APIKeyRepository
 	// Grants stores what service accounts may do.
 	Grants port.ServiceAccountGrantRepository
+	// Owners stores who created each service account.
+	Owners port.ServiceAccountOwnerRepository
 	Audit  port.AuditRepository
 	// PushSubscriptions stores the browsers' Web Push subscriptions.
 	PushSubscriptions port.PushSubscriptionRepository

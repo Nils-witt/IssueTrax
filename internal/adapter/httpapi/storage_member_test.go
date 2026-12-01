@@ -142,3 +142,36 @@ func TestStorageMembers_GrantedStorages(t *testing.T) {
 		t.Fatalf("GET /api/me = %s, want the granted storage", me.body)
 	}
 }
+
+// A key may add storages where it may write, but only people choose who
+// else may see them: a key limited to a closed storage must not open a new
+// child of it to everyone.
+func TestStorages_KeyCannotChooseDefaultRole(t *testing.T) {
+	t.Parallel()
+
+	env := newTestEnv(t)
+	admin := env.adminClient(t)
+	closed := env.createStorage(t, admin, `{"name":"Closed","defaultRole":"none"}`)
+	eve, _ := env.loginAs(t, "eve")
+
+	_, key := env.newGrantedBot(t, admin, "inventory",
+		`{"scopes":["storage:write"],"allStorages":false,"storages":["`+closed.ID+`"]}`, "")
+	bearer := []string{"Authorization", "Bearer " + key.Token}
+	anon := newClient(t)
+
+	r := env.do(t, anon, http.MethodPost, "/api/storages",
+		`{"name":"Leak","parentId":"`+closed.ID+`","defaultRole":"editor"}`, bearer...)
+	wantError(t, r, http.StatusForbidden, "session_required")
+
+	r = env.do(t, anon, http.MethodPost, "/api/storages", `{"name":"Box","parentId":"`+closed.ID+`"}`, bearer...)
+	wantStatus(t, r, http.StatusCreated)
+
+	if !strings.Contains(r.body, `"defaultRole":"none"`) {
+		t.Fatalf("key-created child = %s, want defaultRole none", r.body)
+	}
+
+	var box storageJSON
+	r.json(t, &box)
+
+	wantStatus(t, env.do(t, eve, http.MethodGet, "/api/storages/"+box.ID, ""), http.StatusNotFound)
+}

@@ -338,6 +338,11 @@ type ServiceAccountGrant struct {
 	Storages    []uuid.UUID
 }
 
+type ServiceAccountOwner struct {
+	AccountID uuid.UUID
+	OwnerID   uuid.UUID
+}
+
 type Session struct {
 	TokenHash []byte
 	UserID    uuid.UUID

@@ -237,8 +237,10 @@ func (s *AuthService) AuthenticateAPIKey(ctx context.Context, token string) (dom
 		return domain.User{}, domain.Grant{}, fmt.Errorf("get service account grant: %w", err)
 	}
 
+	// Only the usage time is written: a revocation committed since the key
+	// was read above must never be undone by this request.
 	if key.TouchLastUsed(now) {
-		if err := s.repos.APIKeys.Update(ctx, key); err != nil {
+		if err := s.repos.APIKeys.TouchLastUsed(ctx, key.ID, now); err != nil {
 			return domain.User{}, domain.Grant{}, fmt.Errorf("record api key use: %w", err)
 		}
 	}

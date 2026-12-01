@@ -84,6 +84,7 @@ var contract = []struct {
 	{name: "APIKeys/lifecycle", run: testAPIKeysLifecycle},
 	{name: "APIKeys/list by user", run: testAPIKeysListByUser},
 	{name: "Grants/get and put", run: testGrantsGetAndPut},
+	{name: "Owners/get and put", run: testOwnersGetAndPut},
 	{name: "Audit/append and list", run: testAuditAppendAndList},
 	{name: "Audit/list filters", run: testAuditListFilters},
 	{name: "Audit/list pagination", run: testAuditPagination},

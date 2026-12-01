@@ -55,4 +55,17 @@ func (u User) ServiceAccountName() string { return u.Subject }
 type ServiceAccount struct {
 	User  User
 	Grant Grant
+	// Owner is the person who created the account; nil for accounts created
+	// before owners were recorded, which only admins may manage.
+	Owner *UserID
+}
+
+// ManageableBy reports whether actor may change the account's grant and
+// keys: its owner and admins may, service accounts never.
+func (a ServiceAccount) ManageableBy(actor User) bool {
+	if actor.IsServiceAccount() {
+		return false
+	}
+
+	return actor.Admin || a.Owner != nil && *a.Owner == actor.ID
 }
