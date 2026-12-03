@@ -39,7 +39,10 @@ export function Layout() {
   // Below the md breakpoint the nav collapses into a drawer behind a menu button.
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const navItems = [
+  // `match` lists extra path prefixes that mark an item active; Issues lives
+  // under the project list (/) and the project pages (/p/…, /projects/…).
+  const navItems: { to: string; label: string; match?: string[] }[] = [
+    { to: '/', label: t('issues.tab'), match: ['/p/', '/projects/'] },
     { to: '/storages', label: t('storages.nav') },
     { to: '/item-types', label: t('itemTypes.nav') },
     { to: '/manufacturers', label: t('catalog.nav') },
@@ -114,7 +117,7 @@ export function Layout() {
                 key={item.to}
                 component={Link}
                 to={item.to}
-                selected={pathname === item.to || pathname.startsWith(`${item.to}/`)}
+                selected={isActive(pathname, item)}
               >
                 <ListItemText primary={item.label} />
               </ListItemButton>
@@ -143,6 +146,12 @@ export function Layout() {
       <Footer />
     </Box>
   );
+}
+
+function isActive(pathname: string, item: { to: string; match?: string[] }) {
+  if (pathname === item.to) return true;
+  const prefixes = item.match ?? [`${item.to}/`];
+  return prefixes.some((p) => pathname.startsWith(p));
 }
 
 function LanguageSelect() {
