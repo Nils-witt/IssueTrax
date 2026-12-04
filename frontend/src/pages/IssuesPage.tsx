@@ -24,7 +24,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { useIssues, useTags, useUsers } from '../api/hooks';
-import { issuePriorities, issueStatuses, type Issue, type MatchMode, type StorageItemRef } from '../api/types';
+import { issuePriorities, issueStatuses, type Issue, type IssueStatus, type MatchMode, type StorageItemRef } from '../api/types';
 import { useParam } from '../app/params';
 import { ProjectNav } from '../app/ProjectNav';
 import { DateTime } from '../components/DateTime';
@@ -44,14 +44,20 @@ import { IssueBulkBar } from './IssueBulkBar';
 // is a bookmarkable URL and maps 1:1 onto GET /api/projects/{key}/issues.
 const filterParams = ['status', 'priority', 'tag', 'tagMode', 'assignee', 'assigneeMode', 'storageItem', 'storageItemMode', 'q'] as const;
 
+// Without a status filter the page lists only issues still being worked on;
+// closed (and archived) issues show once picked in the status filter.
+const defaultStatuses: readonly IssueStatus[] = ['draft', 'open'];
+
 export function IssuesPage() {
   const { t } = useTranslation();
   const key = useParam('key');
   const [params] = useSearchParams();
 
-  const filterQuery = new URLSearchParams(
+  const filterSearch = new URLSearchParams(
     [...params].filter(([name]) => (filterParams as readonly string[]).includes(name)),
-  ).toString();
+  );
+  if (!filterSearch.has('status')) for (const s of defaultStatuses) filterSearch.append('status', s);
+  const filterQuery = filterSearch.toString();
 
   const issues = useIssues(key, filterQuery);
   const items = issues.data?.pages.flatMap((p) => p.items) ?? [];

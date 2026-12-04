@@ -267,7 +267,7 @@ export const de: Messages = {
   filters: {
     search: 'Titel und Beschreibung durchsuchen',
     statuses: 'Status',
-    statusHint: 'Keine Auswahl: alle außer archivierte',
+    statusHint: 'Keine Auswahl: Entwürfe und offene',
     priorities: 'Priorität',
     tags: 'Tags',
     assignees: 'Zuständig',

@@ -268,7 +268,7 @@ export const en = {
   filters: {
     search: 'Search title and description',
     statuses: 'Status',
-    statusHint: 'None selected: all except archived',
+    statusHint: 'None selected: draft and open',
     priorities: 'Priority',
     tags: 'Tags',
     assignees: 'Assignees',
