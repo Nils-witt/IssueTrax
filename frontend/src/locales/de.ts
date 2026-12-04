@@ -549,6 +549,7 @@ export const de: Messages = {
     simCardItem: 'SIM-Karten-Gegenstand',
     osName: 'Betriebssystem',
     osVersion: 'Version',
+    osBranch: 'Branch',
     sipServer: 'SIP-Server',
     sipPort: 'Port',
     sipTransport: 'Transport',

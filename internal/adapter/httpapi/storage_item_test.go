@@ -25,6 +25,7 @@ type moduleBodyJSON struct {
 	OperatingSystem *struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`
+		Branch  string `json:"branch"`
 	} `json:"operatingSystem"`
 	NetworkInterface *struct {
 		Name string `json:"name"`
@@ -120,7 +121,7 @@ func TestStorageItems_CreateGetUpdate(t *testing.T) {
 		`{"kind":"purchase","purchase":{"price":"12.5","currency":"eur","supplier":"Shop"}},`+
 		`{"kind":"sim_card","simCard":{"provider":"Telekom","phoneNumber":"+49 171 1234567","iccid":"8949 0200 0012 3456 7890","imsi":"262 01 1234567890"}},`+
 		`{"kind":"wwan","wwan":{"imei":"49-015420-323751-8","apn":"internet.telekom","technology":"5g"}},`+
-		`{"kind":"operating_system","operatingSystem":{"name":" Debian ","version":"12"}},`+
+		`{"kind":"operating_system","operatingSystem":{"name":" Debian ","version":"12","branch":" stable "}},`+
 		`{"kind":"sip_client","sipClient":{"server":" PBX.example.org ","port":5061,"transport":"tls","username":"ada","extension":"10 42"}},`+
 		`{"kind":"bluetooth","bluetooth":{"name":" Core BT ","address":"CC-DD-EE-00-11-33","version":"5.3"}},`+
 		`{"kind":"hardware","hardware":{"serialNumber":"S24"}}]}`)
@@ -186,7 +187,7 @@ func wantCreatedPayloads(t *testing.T, item storageItemJSON) {
 		t.Fatalf("created wwan = %+v", item.Modules[3])
 	}
 
-	if sys := item.Modules[4].OperatingSystem; sys == nil || sys.Name != "Debian" || sys.Version != "12" {
+	if sys := item.Modules[4].OperatingSystem; sys == nil || sys.Name != "Debian" || sys.Version != "12" || sys.Branch != "stable" {
 		t.Fatalf("created operating system = %+v", item.Modules[4])
 	}
 

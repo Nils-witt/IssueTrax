@@ -97,7 +97,7 @@ func fullModules(t *testing.T, r service.Repositories) []domain.Module {
 			IMEI: "490154203237518", APN: "internet.telekom", Technology: domain.WWAN5G,
 		}},
 		{ID: moduleID(), Kind: domain.ModuleOperatingSystem, OperatingSystem: &domain.OperatingSystem{
-			Name: "Cisco IOS XE", Version: "17.9.4a",
+			Name: "Cisco IOS XE", Version: "17.9.4a", Branch: "Cupertino",
 		}},
 		{ID: moduleID(), Kind: domain.ModuleSIPClient, SIPClient: &domain.SIPClient{
 			Server: "pbx.example.org", Port: 5061, Transport: domain.SIPTransportTLS, Username: "ada-desk", Extension: "1042",

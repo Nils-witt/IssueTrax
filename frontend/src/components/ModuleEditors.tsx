@@ -375,7 +375,7 @@ function OperatingSystemEditor({ value, onChange, path, error }: PayloadEditorPr
 
   return (
     <Grid container spacing={2}>
-      <Grid size={{ xs: 12, sm: 8 }}>
+      <Grid size={{ xs: 12, sm: 6 }}>
         <PayloadText
           label={t('modules.osName')}
           value={value.operatingSystem.name}
@@ -385,7 +385,7 @@ function OperatingSystemEditor({ value, onChange, path, error }: PayloadEditorPr
           placeholder="Debian"
         />
       </Grid>
-      <Grid size={{ xs: 12, sm: 4 }}>
+      <Grid size={{ xs: 12, sm: 3 }}>
         <PayloadText
           label={t('modules.osVersion')}
           value={value.operatingSystem.version}
@@ -393,6 +393,16 @@ function OperatingSystemEditor({ value, onChange, path, error }: PayloadEditorPr
           field={`${path}.version`}
           error={error}
           placeholder="12"
+        />
+      </Grid>
+      <Grid size={{ xs: 12, sm: 3 }}>
+        <PayloadText
+          label={t('modules.osBranch')}
+          value={value.operatingSystem.branch}
+          onChange={set('branch')}
+          field={`${path}.branch`}
+          error={error}
+          placeholder="stable"
         />
       </Grid>
     </Grid>

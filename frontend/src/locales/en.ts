@@ -550,6 +550,7 @@ export const en = {
     simCardItem: 'SIM card item',
     osName: 'Operating system',
     osVersion: 'Version',
+    osBranch: 'Branch',
     sipServer: 'SIP server',
     sipPort: 'Port',
     sipTransport: 'Transport',

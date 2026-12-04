@@ -18,8 +18,8 @@ func TestOperatingSystemModule(t *testing.T) {
 	}{
 		{
 			name:   "all fields, trimmed",
-			params: domain.OperatingSystemParams{Name: " Debian ", Version: " 12 "},
-			want:   domain.OperatingSystem{Name: "Debian", Version: "12"},
+			params: domain.OperatingSystemParams{Name: " Debian ", Version: " 12 ", Branch: " stable "},
+			want:   domain.OperatingSystem{Name: "Debian", Version: "12", Branch: "stable"},
 		},
 		{name: "empty", params: domain.OperatingSystemParams{}, want: domain.OperatingSystem{}},
 		{
@@ -31,6 +31,11 @@ func TestOperatingSystemModule(t *testing.T) {
 			name:   "version too long",
 			params: domain.OperatingSystemParams{Version: strings.Repeat("1", 101)},
 			errs:   map[string]string{"modules[0].operatingSystem.version": domain.FieldTooLong},
+		},
+		{
+			name:   "branch too long",
+			params: domain.OperatingSystemParams{Branch: strings.Repeat("b", 101)},
+			errs:   map[string]string{"modules[0].operatingSystem.branch": domain.FieldTooLong},
 		},
 	}
 

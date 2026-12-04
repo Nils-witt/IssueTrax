@@ -425,6 +425,7 @@ function moduleFields(t: T, m: Module): ReactNode {
       <>
         <Field label={t('modules.osName')}>{o.name}</Field>
         <Field label={t('modules.osVersion')}>{o.version}</Field>
+        <Field label={t('modules.osBranch')}>{o.branch}</Field>
       </>
     );
   }

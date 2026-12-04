@@ -68,7 +68,8 @@ WHERE (sqlc.narg('storage_id')::uuid IS NULL OR i.storage_id IN (SELECT id FROM 
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_wwans w ON w.module_id = m.id
                   WHERE m.item_id = i.id AND (w.imei ILIKE @pattern::text OR w.apn ILIKE @pattern::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_operating_systems os ON os.module_id = m.id
-                  WHERE m.item_id = i.id AND (os.name ILIKE @pattern::text OR os.version ILIKE @pattern::text))
+                  WHERE m.item_id = i.id AND (os.name ILIKE @pattern::text OR os.version ILIKE @pattern::text
+                                              OR os.branch ILIKE @pattern::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_sip_clients sip ON sip.module_id = m.id
                   WHERE m.item_id = i.id AND (sip.server ILIKE @pattern::text OR sip.username ILIKE @pattern::text
                                               OR sip.extension ILIKE @pattern::text))
@@ -120,7 +121,8 @@ WHERE (sqlc.narg('storage_id')::uuid IS NULL OR i.storage_id IN (SELECT id FROM 
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_wwans w ON w.module_id = m.id
                   WHERE m.item_id = i.id AND (w.imei ILIKE @pattern::text OR w.apn ILIKE @pattern::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_operating_systems os ON os.module_id = m.id
-                  WHERE m.item_id = i.id AND (os.name ILIKE @pattern::text OR os.version ILIKE @pattern::text))
+                  WHERE m.item_id = i.id AND (os.name ILIKE @pattern::text OR os.version ILIKE @pattern::text
+                                              OR os.branch ILIKE @pattern::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_sip_clients sip ON sip.module_id = m.id
                   WHERE m.item_id = i.id AND (sip.server ILIKE @pattern::text OR sip.username ILIKE @pattern::text
                                               OR sip.extension ILIKE @pattern::text))
@@ -194,10 +196,10 @@ SET imei = EXCLUDED.imei, apn = EXCLUDED.apn, technology = EXCLUDED.technology,
 SELECT * FROM module_wwans WHERE module_id = ANY (@module_ids::uuid[]);
 
 -- name: UpsertOperatingSystemModule :exec
-INSERT INTO module_operating_systems (module_id, name, version)
-VALUES (@module_id, @name, @version)
+INSERT INTO module_operating_systems (module_id, name, version, branch)
+VALUES (@module_id, @name, @version, @branch)
 ON CONFLICT (module_id) DO UPDATE
-SET name = EXCLUDED.name, version = EXCLUDED.version;
+SET name = EXCLUDED.name, version = EXCLUDED.version, branch = EXCLUDED.branch;
 
 -- name: ListOperatingSystemModules :many
 SELECT * FROM module_operating_systems WHERE module_id = ANY (@module_ids::uuid[]);

@@ -138,7 +138,7 @@ export function moduleForm(m: Module | ModuleKind): ModuleForm {
     },
     simCard: stored?.simCard ?? { provider: '', phoneNumber: '', iccid: '', imsi: '' },
     wwan: stored?.wwan ?? { imei: '', apn: '', technology: '', simCardItemId: null, simCardItem: null },
-    operatingSystem: stored?.operatingSystem ?? { name: '', version: '' },
+    operatingSystem: stored?.operatingSystem ?? { name: '', version: '', branch: '' },
     sipClient: sipClientForm(stored?.sipClient),
     bluetooth: stored?.bluetooth ?? { name: '', address: '', version: '' },
     networkInterface: interfaceForm(stored?.networkInterface),

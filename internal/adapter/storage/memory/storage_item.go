@@ -192,7 +192,7 @@ func (s *Store) matchesQuery(item domain.StorageItem, query, mac string, isMAC b
 		case m.WWAN != nil:
 			fields = append(fields, m.WWAN.IMEI, m.WWAN.APN)
 		case m.OperatingSystem != nil:
-			fields = append(fields, m.OperatingSystem.Name, m.OperatingSystem.Version)
+			fields = append(fields, m.OperatingSystem.Name, m.OperatingSystem.Version, m.OperatingSystem.Branch)
 		case m.SIPClient != nil:
 			fields = append(fields, m.SIPClient.Server, m.SIPClient.Username, m.SIPClient.Extension)
 		case m.Bluetooth != nil:

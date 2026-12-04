@@ -162,7 +162,7 @@ func storePayload(ctx context.Context, q *sqlc.Queries, m domain.Module) error {
 		})
 	case m.OperatingSystem != nil:
 		return q.UpsertOperatingSystemModule(ctx, sqlc.UpsertOperatingSystemModuleParams{
-			ModuleID: id, Name: m.OperatingSystem.Name, Version: m.OperatingSystem.Version,
+			ModuleID: id, Name: m.OperatingSystem.Name, Version: m.OperatingSystem.Version, Branch: m.OperatingSystem.Branch,
 		})
 	case m.SIPClient != nil:
 		c := m.SIPClient
@@ -494,7 +494,7 @@ func loadPayloads(ctx context.Context, q *sqlc.Queries, ids []uuid.UUID) (map[uu
 
 	systems, err := q.ListOperatingSystemModules(ctx, ids)
 	if err := collectPayloads(out, "operating system", systems, err, func(o sqlc.ModuleOperatingSystem) (uuid.UUID, domain.Module) {
-		return o.ModuleID, domain.Module{OperatingSystem: &domain.OperatingSystem{Name: o.Name, Version: o.Version}}
+		return o.ModuleID, domain.Module{OperatingSystem: &domain.OperatingSystem{Name: o.Name, Version: o.Version, Branch: o.Branch}}
 	}); err != nil {
 		return nil, err
 	}

@@ -2858,10 +2858,17 @@ components:
     OperatingSystem:
       type: object
       required: [name, version]
-      description: The operating system installed on the device. Both fields may be empty.
+      description: |
+        The operating system installed on the device. Every field may be
+        empty; branch is always returned but may be left out on input.
       properties:
         name: { type: string, maxLength: 100, example: Debian }
         version: { type: string, maxLength: 100, example: "12" }
+        branch:
+          type: string
+          maxLength: 100
+          description: The release branch or channel, such as stable or LTS.
+          example: stable
 
     SIPClient:
       type: object

@@ -495,10 +495,12 @@ export interface WWAN {
   simCardItem?: StorageItemRef | null;
 }
 
-/** The operating system installed on a device; both fields may be empty. */
+/** The operating system installed on a device; every field may be empty. */
 export interface OperatingSystem {
   name: string;
   version: string;
+  /** Release branch or channel, such as "stable" or "LTS". */
+  branch: string;
 }
 
 /** Transport protocols a SIP client registers with; empty means unknown or the client default. */

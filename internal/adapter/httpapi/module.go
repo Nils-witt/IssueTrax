@@ -83,6 +83,7 @@ type wwanJSON struct {
 type operatingSystemJSON struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
+	Branch  string `json:"branch"`
 }
 
 // sipClientJSON is a SIP (VoIP) account; extension comes back without
@@ -145,7 +146,9 @@ func toModuleJSON(m domain.Module, v port.StorageItemView) moduleJSON {
 	case m.WWAN != nil:
 		resp.WWAN = toWWANJSON(*m.WWAN, v)
 	case m.OperatingSystem != nil:
-		resp.OperatingSystem = &operatingSystemJSON{Name: m.OperatingSystem.Name, Version: m.OperatingSystem.Version}
+		resp.OperatingSystem = &operatingSystemJSON{
+			Name: m.OperatingSystem.Name, Version: m.OperatingSystem.Version, Branch: m.OperatingSystem.Branch,
+		}
 	case m.SIPClient != nil:
 		c := m.SIPClient
 		resp.SIPClient = &sipClientJSON{
@@ -289,7 +292,7 @@ func (m moduleJSON) setPlainParams(p *domain.ModuleParams) {
 	}
 
 	if o := m.OperatingSystem; o != nil {
-		p.OperatingSystem = &domain.OperatingSystemParams{Name: o.Name, Version: o.Version}
+		p.OperatingSystem = &domain.OperatingSystemParams{Name: o.Name, Version: o.Version, Branch: o.Branch}
 	}
 
 	if c := m.SIPClient; c != nil {

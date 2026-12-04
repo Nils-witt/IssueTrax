@@ -62,7 +62,8 @@ WHERE ($1::uuid IS NULL OR i.storage_id IN (SELECT id FROM subtree))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_wwans w ON w.module_id = m.id
                   WHERE m.item_id = i.id AND (w.imei ILIKE $8::text OR w.apn ILIKE $8::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_operating_systems os ON os.module_id = m.id
-                  WHERE m.item_id = i.id AND (os.name ILIKE $8::text OR os.version ILIKE $8::text))
+                  WHERE m.item_id = i.id AND (os.name ILIKE $8::text OR os.version ILIKE $8::text
+                                              OR os.branch ILIKE $8::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_sip_clients sip ON sip.module_id = m.id
                   WHERE m.item_id = i.id AND (sip.server ILIKE $8::text OR sip.username ILIKE $8::text
                                               OR sip.extension ILIKE $8::text))
@@ -341,7 +342,7 @@ func (q *Queries) ListNetworkInterfaceModules(ctx context.Context, moduleIds []u
 }
 
 const listOperatingSystemModules = `-- name: ListOperatingSystemModules :many
-SELECT module_id, name, version FROM module_operating_systems WHERE module_id = ANY ($1::uuid[])
+SELECT module_id, name, version, branch FROM module_operating_systems WHERE module_id = ANY ($1::uuid[])
 `
 
 func (q *Queries) ListOperatingSystemModules(ctx context.Context, moduleIds []uuid.UUID) ([]ModuleOperatingSystem, error) {
@@ -353,7 +354,12 @@ func (q *Queries) ListOperatingSystemModules(ctx context.Context, moduleIds []uu
 	items := []ModuleOperatingSystem{}
 	for rows.Next() {
 		var i ModuleOperatingSystem
-		if err := rows.Scan(&i.ModuleID, &i.Name, &i.Version); err != nil {
+		if err := rows.Scan(
+			&i.ModuleID,
+			&i.Name,
+			&i.Version,
+			&i.Branch,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -523,7 +529,8 @@ WHERE ($1::uuid IS NULL OR i.storage_id IN (SELECT id FROM subtree))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_wwans w ON w.module_id = m.id
                   WHERE m.item_id = i.id AND (w.imei ILIKE $8::text OR w.apn ILIKE $8::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_operating_systems os ON os.module_id = m.id
-                  WHERE m.item_id = i.id AND (os.name ILIKE $8::text OR os.version ILIKE $8::text))
+                  WHERE m.item_id = i.id AND (os.name ILIKE $8::text OR os.version ILIKE $8::text
+                                              OR os.branch ILIKE $8::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_sip_clients sip ON sip.module_id = m.id
                   WHERE m.item_id = i.id AND (sip.server ILIKE $8::text OR sip.username ILIKE $8::text
                                               OR sip.extension ILIKE $8::text))
@@ -833,20 +840,26 @@ func (q *Queries) UpsertNetworkInterfaceModule(ctx context.Context, arg UpsertNe
 }
 
 const upsertOperatingSystemModule = `-- name: UpsertOperatingSystemModule :exec
-INSERT INTO module_operating_systems (module_id, name, version)
-VALUES ($1, $2, $3)
+INSERT INTO module_operating_systems (module_id, name, version, branch)
+VALUES ($1, $2, $3, $4)
 ON CONFLICT (module_id) DO UPDATE
-SET name = EXCLUDED.name, version = EXCLUDED.version
+SET name = EXCLUDED.name, version = EXCLUDED.version, branch = EXCLUDED.branch
 `
 
 type UpsertOperatingSystemModuleParams struct {
 	ModuleID uuid.UUID
 	Name     string
 	Version  string
+	Branch   string
 }
 
 func (q *Queries) UpsertOperatingSystemModule(ctx context.Context, arg UpsertOperatingSystemModuleParams) error {
-	_, err := q.db.Exec(ctx, upsertOperatingSystemModule, arg.ModuleID, arg.Name, arg.Version)
+	_, err := q.db.Exec(ctx, upsertOperatingSystemModule,
+		arg.ModuleID,
+		arg.Name,
+		arg.Version,
+		arg.Branch,
+	)
 	return err
 }
 

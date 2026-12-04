@@ -265,6 +265,7 @@ type ModuleOperatingSystem struct {
 	ModuleID uuid.UUID
 	Name     string
 	Version  string
+	Branch   string
 }
 
 type ModulePurchase struct {
