@@ -22,6 +22,7 @@ type moduleBodyJSON struct {
 	WWAN            *wwanJSON       `json:"wwan"`
 	SIPClient       *sipClientJSON  `json:"sipClient"`
 	Bluetooth       *bluetoothJSON  `json:"bluetooth"`
+	Tailscale       *tailscaleJSON  `json:"tailscale"`
 	OperatingSystem *struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`

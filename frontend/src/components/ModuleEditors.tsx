@@ -35,6 +35,7 @@ const payloadField: Record<ModuleKind, string> = {
   sip_client: 'sipClient',
   bluetooth: 'bluetooth',
   network_interface: 'networkInterface',
+  tailscale: 'tailscale',
 };
 
 interface ModuleCardProps {
@@ -51,10 +52,8 @@ interface ModuleCardProps {
 export function ModuleCard({ value, index, onChange, onRemove, error }: ModuleCardProps) {
   const { t } = useTranslation();
   const path = `modules[${index}].${payloadField[value.kind]}`;
-  const label =
-    value.kind === 'network_interface' && value.networkInterface.name
-      ? `${t('modules.kinds.network_interface')} ${value.networkInterface.name}`
-      : t(`modules.kinds.${value.kind}`);
+  const instance = value.kind === 'network_interface' ? value.networkInterface.name : value.kind === 'tailscale' ? value.tailscale.ip.trim() : '';
+  const label = instance ? `${t(`modules.kinds.${value.kind}`)} ${instance}` : t(`modules.kinds.${value.kind}`);
   const moduleError = fieldErrorText(t, error, `modules[${index}].kind`) ?? fieldErrorText(t, error, `modules[${index}].id`);
 
   return (
@@ -98,6 +97,7 @@ export function ModuleCard({ value, index, onChange, onRemove, error }: ModuleCa
             error={error}
           />
         )}
+        {value.kind === 'tailscale' && <TailscaleEditor value={value} onChange={onChange} path={path} error={error} />}
       </Stack>
     </Paper>
   );
@@ -519,6 +519,66 @@ function BluetoothEditor({ value, onChange, path, error }: PayloadEditorProps) {
           error={error}
           maxLength={4}
           placeholder="5.3"
+        />
+      </Grid>
+    </Grid>
+  );
+}
+
+function TailscaleEditor({ value, onChange, path, error }: PayloadEditorProps) {
+  const { t } = useTranslation();
+  const set = <K extends keyof ModuleForm['tailscale']>(key: K) => (v: ModuleForm['tailscale'][K]) =>
+    onChange({ ...value, tailscale: { ...value.tailscale, [key]: v } });
+  const controlServerError = fieldErrorText(t, error, `${path}.controlServer`);
+
+  return (
+    <Grid container spacing={2}>
+      <Grid size={12}>
+        <TextField
+          fullWidth
+          size="small"
+          label={t('modules.tailscaleControlServer')}
+          placeholder="https://headscale.example.org"
+          value={value.tailscale.controlServer}
+          onChange={(e) => set('controlServer')(e.target.value)}
+          error={!!controlServerError}
+          helperText={controlServerError ?? t('modules.tailscaleControlServerHint')}
+          slotProps={{ htmlInput: { maxLength: 512, autoComplete: 'off', spellCheck: false, inputMode: 'url' } }}
+        />
+      </Grid>
+      <Grid size={{ xs: 12, sm: 5 }}>
+        <PayloadText
+          label={t('modules.tailscaleIp')}
+          value={value.tailscale.ip}
+          onChange={set('ip')}
+          field={`${path}.ip`}
+          error={error}
+          maxLength={45}
+          placeholder="100.64.0.1"
+        />
+      </Grid>
+      <Grid size={{ xs: 6, sm: 4 }}>
+        <PayloadText
+          label={t('modules.tailscaleVersion')}
+          value={value.tailscale.version}
+          onChange={set('version')}
+          field={`${path}.version`}
+          error={error}
+          placeholder="1.76.6"
+        />
+      </Grid>
+      <Grid size={{ xs: 6, sm: 3 }} sx={{ display: 'flex', alignItems: 'center' }}>
+        <FormControlLabel
+          control={<Switch size="small" checked={value.tailscale.exitNode} onChange={(e) => set('exitNode')(e.target.checked)} />}
+          label={t('modules.tailscaleExitNode')}
+        />
+      </Grid>
+      <Grid size={12}>
+        <ChipListInput
+          label={t('modules.tailscaleRoutes')}
+          value={value.tailscale.routes}
+          onChange={set('routes')}
+          error={fieldErrorTextUnder(t, error, `${path}.routes`)}
         />
       </Grid>
     </Grid>

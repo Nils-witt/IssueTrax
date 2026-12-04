@@ -76,6 +76,8 @@ WHERE (sqlc.narg('storage_id')::uuid IS NULL OR i.storage_id IN (SELECT id FROM 
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_bluetooth bt ON bt.module_id = m.id
                   WHERE m.item_id = i.id AND (bt.name ILIKE @pattern::text OR bt.address ILIKE @pattern::text
                                               OR bt.address = sqlc.narg('mac')::macaddr::text))
+       OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_tailscale ts ON ts.module_id = m.id
+                  WHERE m.item_id = i.id AND (ts.control_server ILIKE @pattern::text OR host(ts.ip) ILIKE @pattern::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_network_interfaces n ON n.module_id = m.id
                   WHERE m.item_id = i.id AND (n.mac::text ILIKE @pattern::text OR n.mac = sqlc.narg('mac')::macaddr)))
   AND (NOT @has_cursor::boolean OR (lower(i.name), i.id) > (@cursor_name::text, @cursor_id::uuid))
@@ -129,6 +131,8 @@ WHERE (sqlc.narg('storage_id')::uuid IS NULL OR i.storage_id IN (SELECT id FROM 
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_bluetooth bt ON bt.module_id = m.id
                   WHERE m.item_id = i.id AND (bt.name ILIKE @pattern::text OR bt.address ILIKE @pattern::text
                                               OR bt.address = sqlc.narg('mac')::macaddr::text))
+       OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_tailscale ts ON ts.module_id = m.id
+                  WHERE m.item_id = i.id AND (ts.control_server ILIKE @pattern::text OR host(ts.ip) ILIKE @pattern::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_network_interfaces n ON n.module_id = m.id
                   WHERE m.item_id = i.id AND (n.mac::text ILIKE @pattern::text OR n.mac = sqlc.narg('mac')::macaddr)));
 
@@ -222,6 +226,16 @@ SET name = EXCLUDED.name, address = EXCLUDED.address, version = EXCLUDED.version
 
 -- name: ListBluetoothModules :many
 SELECT * FROM module_bluetooth WHERE module_id = ANY (@module_ids::uuid[]);
+
+-- name: UpsertTailscaleModule :exec
+INSERT INTO module_tailscale (module_id, control_server, ip, version, exit_node, routes)
+VALUES (@module_id, @control_server, sqlc.narg('ip'), @version, @exit_node, @routes)
+ON CONFLICT (module_id) DO UPDATE
+SET control_server = EXCLUDED.control_server, ip = EXCLUDED.ip, version = EXCLUDED.version,
+    exit_node = EXCLUDED.exit_node, routes = EXCLUDED.routes;
+
+-- name: ListTailscaleModules :many
+SELECT * FROM module_tailscale WHERE module_id = ANY (@module_ids::uuid[]);
 
 -- name: UpsertNetworkInterfaceModule :exec
 INSERT INTO module_network_interfaces (

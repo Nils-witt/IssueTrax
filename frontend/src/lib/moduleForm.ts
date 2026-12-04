@@ -18,6 +18,7 @@ import {
   type Bluetooth,
   type SIPClient,
   type SimCard,
+  type Tailscale,
   type WWAN,
 } from '../api/types';
 
@@ -80,6 +81,7 @@ export interface ModuleForm {
   sipClient: SIPClientForm;
   bluetooth: Bluetooth;
   networkInterface: InterfaceForm;
+  tailscale: Tailscale;
 }
 
 let nextKey = 0;
@@ -142,6 +144,7 @@ export function moduleForm(m: Module | ModuleKind): ModuleForm {
     sipClient: sipClientForm(stored?.sipClient),
     bluetooth: stored?.bluetooth ?? { name: '', address: '', version: '' },
     networkInterface: interfaceForm(stored?.networkInterface),
+    tailscale: stored?.tailscale ?? { controlServer: '', ip: '', version: '', exitNode: false, routes: [] },
   };
 }
 
@@ -226,6 +229,8 @@ export function moduleInput(f: ModuleForm): ModuleInput {
       return { ...base, bluetooth: f.bluetooth };
     case 'network_interface':
       return { ...base, networkInterface: interfaceInput(f.networkInterface) };
+    case 'tailscale':
+      return { ...base, tailscale: f.tailscale };
   }
 }
 

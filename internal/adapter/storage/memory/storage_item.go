@@ -179,30 +179,41 @@ func (s *Store) matchesQuery(item domain.StorageItem, query, mac string, isMAC b
 	}
 
 	fields := []string{item.Name, item.Description, item.AssetTag}
-
 	for _, m := range item.Modules {
-		switch {
-		case m.Hardware != nil:
-			manufacturer, model := s.hardwareNames(*m.Hardware)
-			fields = append(fields, manufacturer, model, m.Hardware.SerialNumber)
-		case m.NetworkHost != nil:
-			fields = append(fields, m.NetworkHost.Hostname)
-		case m.SimCard != nil:
-			fields = append(fields, m.SimCard.Provider, m.SimCard.PhoneNumber, m.SimCard.ICCID, m.SimCard.IMSI)
-		case m.WWAN != nil:
-			fields = append(fields, m.WWAN.IMEI, m.WWAN.APN)
-		case m.OperatingSystem != nil:
-			fields = append(fields, m.OperatingSystem.Name, m.OperatingSystem.Version, m.OperatingSystem.Branch)
-		case m.SIPClient != nil:
-			fields = append(fields, m.SIPClient.Server, m.SIPClient.Username, m.SIPClient.Extension)
-		case m.Bluetooth != nil:
-			fields = append(fields, m.Bluetooth.Name, m.Bluetooth.Address)
-		case m.NetworkInterface != nil:
-			fields = append(fields, m.NetworkInterface.MAC)
-		}
+		fields = append(fields, s.searchFields(m)...)
 	}
 
 	return slices.ContainsFunc(fields, func(f string) bool { return strings.Contains(strings.ToLower(f), query) })
+}
+
+// searchFields returns the searchable fields of m's payload. Callers hold
+// s.mu.
+func (s *Store) searchFields(m domain.Module) []string {
+	switch {
+	case m.Hardware != nil:
+		manufacturer, model := s.hardwareNames(*m.Hardware)
+		return []string{manufacturer, model, m.Hardware.SerialNumber}
+	case m.NetworkHost != nil:
+		return []string{m.NetworkHost.Hostname}
+	case m.SimCard != nil:
+		return []string{m.SimCard.Provider, m.SimCard.PhoneNumber, m.SimCard.ICCID, m.SimCard.IMSI}
+	case m.WWAN != nil:
+		return []string{m.WWAN.IMEI, m.WWAN.APN}
+	case m.OperatingSystem != nil:
+		return []string{m.OperatingSystem.Name, m.OperatingSystem.Version, m.OperatingSystem.Branch}
+	case m.SIPClient != nil:
+		return []string{m.SIPClient.Server, m.SIPClient.Username, m.SIPClient.Extension}
+	case m.Bluetooth != nil:
+		return []string{m.Bluetooth.Name, m.Bluetooth.Address}
+	case m.NetworkInterface != nil:
+		return []string{m.NetworkInterface.MAC}
+	case m.Tailscale != nil && m.Tailscale.IP.IsValid():
+		return []string{m.Tailscale.ControlServer, m.Tailscale.IP.String()}
+	case m.Tailscale != nil:
+		return []string{m.Tailscale.ControlServer}
+	}
+
+	return nil
 }
 
 // hasMAC reports whether an interface MAC or the Bluetooth address of item
@@ -326,6 +337,12 @@ func cloneModule(m domain.Module) domain.Module {
 		n.IPv4.DNSServers = slices.Clone(n.IPv4.DNSServers)
 		n.IPv6.DNSServers = slices.Clone(n.IPv6.DNSServers)
 		m.NetworkInterface = &n
+	}
+
+	if m.Tailscale != nil {
+		t := *m.Tailscale
+		t.Routes = slices.Clone(t.Routes)
+		m.Tailscale = &t
 	}
 
 	return m

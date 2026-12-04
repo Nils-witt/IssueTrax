@@ -104,6 +104,16 @@ type bluetoothJSON struct {
 	Version string `json:"version"`
 }
 
+// tailscaleJSON is a tailnet membership. ip is empty when unknown; routes
+// are subnet routes in CIDR notation.
+type tailscaleJSON struct {
+	ControlServer string   `json:"controlServer"`
+	IP            string   `json:"ip"`
+	Version       string   `json:"version"`
+	ExitNode      bool     `json:"exitNode"`
+	Routes        []string `json:"routes"`
+}
+
 // moduleJSON is one module instance. Exactly the payload matching kind is
 // set. On requests, id names an instance to keep; leave it out for a new one.
 type moduleJSON struct {
@@ -119,6 +129,7 @@ type moduleJSON struct {
 	SIPClient        *sipClientJSON        `json:"sipClient,omitempty"`
 	Bluetooth        *bluetoothJSON        `json:"bluetooth,omitempty"`
 	NetworkInterface *networkInterfaceJSON `json:"networkInterface,omitempty"`
+	Tailscale        *tailscaleJSON        `json:"tailscale,omitempty"`
 }
 
 // toModuleJSON converts m; v resolves the hardware's manufacturer and model.
@@ -158,6 +169,8 @@ func toModuleJSON(m domain.Module, v port.StorageItemView) moduleJSON {
 		resp.Bluetooth = &bluetoothJSON{Name: m.Bluetooth.Name, Address: m.Bluetooth.Address, Version: m.Bluetooth.Version}
 	case m.NetworkInterface != nil:
 		resp.NetworkInterface = new(toNetworkInterfaceJSON(*m.NetworkInterface))
+	case m.Tailscale != nil:
+		resp.Tailscale = new(toTailscaleJSON(*m.Tailscale))
 	}
 
 	return resp
@@ -207,6 +220,22 @@ func toNetworkInterfaceJSON(n domain.NetworkInterface) networkInterfaceJSON {
 
 	if n.NativeVLAN != 0 {
 		resp.NativeVLAN = new(n.NativeVLAN)
+	}
+
+	return resp
+}
+
+func toTailscaleJSON(t domain.Tailscale) tailscaleJSON {
+	resp := tailscaleJSON{
+		ControlServer: t.ControlServer, Version: t.Version, ExitNode: t.ExitNode, Routes: make([]string, 0, len(t.Routes)),
+	}
+
+	if t.IP.IsValid() {
+		resp.IP = t.IP.String()
+	}
+
+	for _, r := range t.Routes {
+		resp.Routes = append(resp.Routes, r.String())
 	}
 
 	return resp
@@ -308,6 +337,12 @@ func (m moduleJSON) setPlainParams(p *domain.ModuleParams) {
 
 	if n := m.NetworkInterface; n != nil {
 		p.NetworkInterface = new(n.params())
+	}
+
+	if t := m.Tailscale; t != nil {
+		p.Tailscale = &domain.TailscaleParams{
+			ControlServer: t.ControlServer, IP: t.IP, Version: t.Version, ExitNode: t.ExitNode, Routes: t.Routes,
+		}
 	}
 }
 

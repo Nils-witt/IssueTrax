@@ -31,20 +31,22 @@ const (
 	ModuleSIPClient        ModuleKind = "sip_client"
 	ModuleBluetooth        ModuleKind = "bluetooth"
 	ModuleNetworkInterface ModuleKind = "network_interface"
+	ModuleTailscale        ModuleKind = "tailscale"
 )
 
 // ModuleKinds lists every module kind in display order.
 var ModuleKinds = []ModuleKind{
 	ModuleHardware, ModuleNetworkHost, ModulePurchase, ModuleSimCard, ModuleWWAN, ModuleOperatingSystem,
-	ModuleSIPClient, ModuleBluetooth, ModuleNetworkInterface,
+	ModuleSIPClient, ModuleBluetooth, ModuleNetworkInterface, ModuleTailscale,
 }
 
 // Valid reports whether k is a known module kind.
 func (k ModuleKind) Valid() bool { return slices.Contains(ModuleKinds, k) }
 
-// Multi reports whether an item may carry k more than once. Only multi
-// modules can mark an instance as primary.
-func (k ModuleKind) Multi() bool { return k == ModuleNetworkInterface }
+// Multi reports whether an item may carry k more than once: network
+// interfaces and Tailscale nodes. Only multi modules can mark an instance
+// as primary.
+func (k ModuleKind) Multi() bool { return k == ModuleNetworkInterface || k == ModuleTailscale }
 
 // order is k's position in the display order.
 func (k ModuleKind) order() int { return slices.Index(ModuleKinds, k) }
@@ -67,6 +69,7 @@ type Module struct {
 	SIPClient        *SIPClient
 	Bluetooth        *Bluetooth
 	NetworkInterface *NetworkInterface
+	Tailscale        *Tailscale
 }
 
 // Equal reports whether m and o are the same instance with the same content.
@@ -80,7 +83,8 @@ func (m Module) Equal(o Module) bool {
 		equalPtr(m.OperatingSystem, o.OperatingSystem, func(a, b OperatingSystem) bool { return a == b }) &&
 		equalPtr(m.SIPClient, o.SIPClient, func(a, b SIPClient) bool { return a == b }) &&
 		equalPtr(m.Bluetooth, o.Bluetooth, func(a, b Bluetooth) bool { return a == b }) &&
-		equalPtr(m.NetworkInterface, o.NetworkInterface, NetworkInterface.Equal)
+		equalPtr(m.NetworkInterface, o.NetworkInterface, NetworkInterface.Equal) &&
+		equalPtr(m.Tailscale, o.Tailscale, Tailscale.Equal)
 }
 
 // String describes m in one line, for the audit log.
@@ -106,6 +110,8 @@ func (m Module) String() string {
 		payload = m.Bluetooth.String()
 	case m.NetworkInterface != nil:
 		payload = m.NetworkInterface.String()
+	case m.Tailscale != nil:
+		payload = m.Tailscale.String()
 	}
 
 	s := string(m.Kind)
@@ -116,10 +122,14 @@ func (m Module) String() string {
 	return s + ": " + payload
 }
 
-// name is what instances of one kind are sorted by.
+// name is what instances of one kind are sorted by: the interface name,
+// or the tailnet address.
 func (m Module) name() string {
-	if m.NetworkInterface != nil {
+	switch {
+	case m.NetworkInterface != nil:
 		return m.NetworkInterface.Name
+	case m.Tailscale != nil && m.Tailscale.IP.IsValid():
+		return m.Tailscale.IP.String()
 	}
 
 	return ""
@@ -142,6 +152,7 @@ type ModuleParams struct {
 	SIPClient        *SIPClientParams
 	Bluetooth        *BluetoothParams
 	NetworkInterface *NetworkInterfaceParams
+	Tailscale        *TailscaleParams
 }
 
 // SortModules sorts modules into display order: by kind, then the primary
@@ -251,6 +262,7 @@ func checkModule(f fieldErrors, field string, p ModuleParams) (Module, bool) {
 		ModuleSIPClient:        p.SIPClient != nil,
 		ModuleBluetooth:        p.Bluetooth != nil,
 		ModuleNetworkInterface: p.NetworkInterface != nil,
+		ModuleTailscale:        p.Tailscale != nil,
 	}
 
 	for kind, has := range set {
@@ -291,6 +303,8 @@ func checkPayload(f fieldErrors, at string, p ModuleParams, m *Module) {
 		m.Bluetooth = new(checkBluetooth(f, at, *p.Bluetooth))
 	case ModuleNetworkInterface:
 		m.NetworkInterface = new(checkInterface(f, at, *p.NetworkInterface))
+	case ModuleTailscale:
+		m.Tailscale = new(checkTailscale(f, at, *p.Tailscale))
 	}
 }
 
@@ -315,6 +329,8 @@ func (k ModuleKind) payloadField() string {
 		return "bluetooth"
 	case ModuleNetworkInterface:
 		return "networkInterface"
+	case ModuleTailscale:
+		return "tailscale"
 	}
 
 	return string(k)

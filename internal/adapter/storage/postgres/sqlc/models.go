@@ -294,6 +294,15 @@ type ModuleSipClient struct {
 	Extension string
 }
 
+type ModuleTailscale struct {
+	ModuleID      uuid.UUID
+	ControlServer string
+	Ip            *netip.Addr
+	Version       string
+	ExitNode      bool
+	Routes        []netip.Prefix
+}
+
 type ModuleWwan struct {
 	ModuleID      uuid.UUID
 	Imei          string

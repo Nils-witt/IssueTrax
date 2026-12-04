@@ -164,8 +164,8 @@ tags:
       decommissioning dates (in that order), a decommissioning reason and a
       responsible person (no service accounts). All other fields come from
       modules, which are added and removed per item: `hardware`,
-      `networkHost`, `purchase`, `simCard`, `wwan`, `operatingSystem`, `sipClient` and `bluetooth` at most once, `network_interface` any
-      number of times with at most one primary. Modules keep their `id`
+      `networkHost`, `purchase`, `simCard`, `wwan`, `operatingSystem`, `sipClient` and `bluetooth` at most once, `network_interface`
+      and `tailscale` any number of times with at most one primary each. Modules keep their `id`
       across updates when it is sent back. Deleting an item only marks it
       deleted (`deletedAt`); deleted items are hidden from lists unless
       `deleted=true`, cannot be changed, and can be restored.
@@ -1964,8 +1964,9 @@ components:
       in: query
       description: |
         Keep items whose name, description, asset tag, manufacturer, model,
-        serial number, host name, interface MAC, Bluetooth name or address
-        or another module text field contains this text, ignoring case. A
+        serial number, host name, interface MAC, Bluetooth name or address,
+        Tailscale control server or address or another module text field
+        contains this text, ignoring case. A
         MAC in any notation matches interface MACs and Bluetooth addresses
         exactly.
       schema: { type: string }
@@ -2675,8 +2676,8 @@ components:
 
     ModuleKind:
       type: string
-      description: "`hardware`, `network_host`, `purchase`, `sim_card`, `wwan`, `operating_system`, `sip_client` and `bluetooth` occur at most once per item; `network_interface` any number of times."
-      enum: [hardware, network_host, purchase, sim_card, wwan, operating_system, sip_client, bluetooth, network_interface]
+      description: "`hardware`, `network_host`, `purchase`, `sim_card`, `wwan`, `operating_system`, `sip_client` and `bluetooth` occur at most once per item; `network_interface` and `tailscale` any number of times."
+      enum: [hardware, network_host, purchase, sim_card, wwan, operating_system, sip_client, bluetooth, network_interface, tailscale]
 
     ModuleDefault:
       type: object
@@ -2972,13 +2973,44 @@ components:
           description: Supported Bluetooth Core Specification version.
           example: "5.3"
 
+    Tailscale:
+      type: object
+      required: [controlServer, ip, version, exitNode, routes]
+      description: |
+        The device's membership in a tailnet; an item may carry one per
+        tailnet. Every field may be empty.
+      properties:
+        controlServer:
+          type: string
+          maxLength: 512
+          description: |
+            Coordination server as an absolute http(s) URL without
+            credentials, query or fragment, e.g. a Headscale instance; empty
+            means Tailscale's own. Scheme and host come back lower case and
+            a lone trailing slash is dropped.
+          example: https://headscale.example.org
+        ip:
+          type: string
+          description: The node's tailnet IPv4 or IPv6 address, without prefix length or zone; empty when unknown.
+          example: 100.64.0.7
+        version: { type: string, maxLength: 100, description: Tailscale client version., example: 1.76.6 }
+        exitNode: { type: boolean, description: Whether the node offers itself as an exit node. }
+        routes:
+          type: array
+          maxItems: 100
+          description: |
+            Distinct subnet routes the node advertises, in CIDR notation
+            without host bits (`10.0.0.0/24`, not `10.0.0.1/24`), in input
+            order.
+          items: { type: string, example: 10.0.0.0/24 }
+
     Module:
       type: object
       description: |
         One module instance. Exactly the payload matching `kind` is set:
-        `hardware`, `networkHost`, `purchase`, `simCard`, `wwan`, `operatingSystem`, `sipClient`, `bluetooth` or `networkInterface`.
-        `primary` is only allowed on `network_interface`, for at most one
-        instance per item. In requests, send `id` to keep an existing
+        `hardware`, `networkHost`, `purchase`, `simCard`, `wwan`, `operatingSystem`, `sipClient`, `bluetooth`, `networkInterface` or `tailscale`.
+        `primary` is only allowed on `network_interface` and `tailscale`, for
+        at most one instance per kind and item. In requests, send `id` to keep an existing
         instance and leave it out for a new one.
       required: [kind]
       properties:
@@ -2994,6 +3026,7 @@ components:
         sipClient: { $ref: "#/components/schemas/SIPClient" }
         bluetooth: { $ref: "#/components/schemas/Bluetooth" }
         networkInterface: { $ref: "#/components/schemas/NetworkInterface" }
+        tailscale: { $ref: "#/components/schemas/Tailscale" }
 
     ModuleInput:
       type: object
@@ -3012,6 +3045,7 @@ components:
         sipClient: { $ref: "#/components/schemas/SIPClient" }
         bluetooth: { $ref: "#/components/schemas/Bluetooth" }
         networkInterface: { $ref: "#/components/schemas/NetworkInterfaceInput" }
+        tailscale: { $ref: "#/components/schemas/Tailscale" }
 
     StorageItem:
       type: object

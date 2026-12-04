@@ -70,6 +70,8 @@ WHERE ($1::uuid IS NULL OR i.storage_id IN (SELECT id FROM subtree))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_bluetooth bt ON bt.module_id = m.id
                   WHERE m.item_id = i.id AND (bt.name ILIKE $8::text OR bt.address ILIKE $8::text
                                               OR bt.address = $9::macaddr::text))
+       OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_tailscale ts ON ts.module_id = m.id
+                  WHERE m.item_id = i.id AND (ts.control_server ILIKE $8::text OR host(ts.ip) ILIKE $8::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_network_interfaces n ON n.module_id = m.id
                   WHERE m.item_id = i.id AND (n.mac::text ILIKE $8::text OR n.mac = $9::macaddr)))
 `
@@ -537,6 +539,8 @@ WHERE ($1::uuid IS NULL OR i.storage_id IN (SELECT id FROM subtree))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_bluetooth bt ON bt.module_id = m.id
                   WHERE m.item_id = i.id AND (bt.name ILIKE $8::text OR bt.address ILIKE $8::text
                                               OR bt.address = $9::macaddr::text))
+       OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_tailscale ts ON ts.module_id = m.id
+                  WHERE m.item_id = i.id AND (ts.control_server ILIKE $8::text OR host(ts.ip) ILIKE $8::text))
        OR EXISTS (SELECT 1 FROM storage_item_modules m JOIN module_network_interfaces n ON n.module_id = m.id
                   WHERE m.item_id = i.id AND (n.mac::text ILIKE $8::text OR n.mac = $9::macaddr)))
   AND (NOT $10::boolean OR (lower(i.name), i.id) > ($11::text, $12::uuid))
@@ -613,6 +617,37 @@ func (q *Queries) ListStorageItems(ctx context.Context, arg ListStorageItemsPara
 			&i.UpdatedAt,
 			&i.DeletedAt,
 			&i.Attributes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTailscaleModules = `-- name: ListTailscaleModules :many
+SELECT module_id, control_server, ip, version, exit_node, routes FROM module_tailscale WHERE module_id = ANY ($1::uuid[])
+`
+
+func (q *Queries) ListTailscaleModules(ctx context.Context, moduleIds []uuid.UUID) ([]ModuleTailscale, error) {
+	rows, err := q.db.Query(ctx, listTailscaleModules, moduleIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ModuleTailscale{}
+	for rows.Next() {
+		var i ModuleTailscale
+		if err := rows.Scan(
+			&i.ModuleID,
+			&i.ControlServer,
+			&i.Ip,
+			&i.Version,
+			&i.ExitNode,
+			&i.Routes,
 		); err != nil {
 			return nil, err
 		}
@@ -974,6 +1009,35 @@ func (q *Queries) UpsertStorageItemModule(ctx context.Context, arg UpsertStorage
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const upsertTailscaleModule = `-- name: UpsertTailscaleModule :exec
+INSERT INTO module_tailscale (module_id, control_server, ip, version, exit_node, routes)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (module_id) DO UPDATE
+SET control_server = EXCLUDED.control_server, ip = EXCLUDED.ip, version = EXCLUDED.version,
+    exit_node = EXCLUDED.exit_node, routes = EXCLUDED.routes
+`
+
+type UpsertTailscaleModuleParams struct {
+	ModuleID      uuid.UUID
+	ControlServer string
+	Ip            *netip.Addr
+	Version       string
+	ExitNode      bool
+	Routes        []netip.Prefix
+}
+
+func (q *Queries) UpsertTailscaleModule(ctx context.Context, arg UpsertTailscaleModuleParams) error {
+	_, err := q.db.Exec(ctx, upsertTailscaleModule,
+		arg.ModuleID,
+		arg.ControlServer,
+		arg.Ip,
+		arg.Version,
+		arg.ExitNode,
+		arg.Routes,
+	)
+	return err
 }
 
 const upsertWwanModule = `-- name: UpsertWwanModule :exec

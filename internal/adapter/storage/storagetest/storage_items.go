@@ -118,6 +118,11 @@ func fullModules(t *testing.T, r service.Repositories) []domain.Module {
 			IPv4: domain.IPConfig{Mode: domain.IPModeDHCP, DNSServers: []netip.Addr{}},
 			IPv6: domain.IPConfig{Mode: domain.IPModeOff, DNSServers: []netip.Addr{}},
 		}},
+		{ID: moduleID(), Kind: domain.ModuleTailscale, Primary: true, Tailscale: &domain.Tailscale{
+			ControlServer: "https://headscale.example.org", IP: netip.MustParseAddr("100.64.0.7"), Version: "1.76.6", ExitNode: true,
+			Routes: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24"), netip.MustParsePrefix("fd00:1::/64")},
+		}},
+		{ID: moduleID(), Kind: domain.ModuleTailscale, Tailscale: &domain.Tailscale{Routes: []netip.Prefix{}}},
 	}
 	domain.SortModules(modules)
 
@@ -190,8 +195,12 @@ func testStorageItemsModuleIDs(t *testing.T, newRepos NewRepositories) {
 
 	// Move the primary flag, edit a payload, drop a module and add one.
 	sim, wwan, opsys, sip, bt := item.Modules[3], item.Modules[4], item.Modules[5], item.Modules[6], item.Modules[7]
-	eth0, wlan0 := item.Modules[8], item.Modules[9]
+	eth0, wlan0, ts1, ts2 := item.Modules[8], item.Modules[9], item.Modules[10], item.Modules[11]
 	eth0.Primary, wlan0.Primary = false, true
+	ts1.Primary, ts2.Primary = false, true
+	ts2.Tailscale = &domain.Tailscale{
+		IP: netip.MustParseAddr("fd7a:115c:a1e0::2"), Version: "1.78.1", Routes: []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")},
+	}
 	simItem := storageItem(t, r, st, typ, "SIM 1")
 	wwan.WWAN = &domain.WWAN{IMEI: wwan.WWAN.IMEI, APN: "iot.1nce.net", Technology: domain.WWAN4G, SimCardItemID: &simItem.ID}
 	sip.SIPClient = &domain.SIPClient{Server: "10.0.0.5", Transport: domain.SIPTransportUDP, Extension: "+4930123456"}
@@ -200,7 +209,7 @@ func testStorageItemsModuleIDs(t *testing.T, newRepos NewRepositories) {
 	wlan0.NetworkInterface.SSID = "Guests"
 	added := domain.Module{ID: moduleID(), Kind: domain.ModuleHardware, Hardware: &domain.Hardware{SerialNumber: "S48"}}
 
-	item.Modules = []domain.Module{added, item.Modules[1], sim, wwan, opsys, sip, bt, eth0, wlan0}
+	item.Modules = []domain.Module{added, item.Modules[1], sim, wwan, opsys, sip, bt, eth0, wlan0, ts1, ts2}
 	domain.SortModules(item.Modules)
 	must(t, r.StorageItems.Update(t.Context(), item))
 
@@ -213,6 +222,10 @@ func testStorageItemsModuleIDs(t *testing.T, newRepos NewRepositories) {
 
 	if got.Modules[7].ID != wlan0.ID || !got.Modules[7].Primary || got.Modules[7].NetworkInterface.SSID != "Guests" {
 		t.Fatalf("primary interface = %+v", got.Modules[7])
+	}
+
+	if got.Modules[9].ID != ts2.ID || !got.Modules[9].Primary || got.Modules[10].ID != ts1.ID || got.Modules[10].Primary {
+		t.Fatalf("tailscale = %+v, %+v", got.Modules[9], got.Modules[10])
 	}
 }
 
@@ -348,6 +361,8 @@ func testStorageItemsSearch(t *testing.T, newRepos NewRepositories) {
 		"aa:bb":             {coreSwitch},
 		"AA-BB-CC-00-11-22": {coreSwitch},
 		"0200.0000.0001":    {coreSwitch},
+		"HEADSCALE.example": {coreSwitch},
+		"100.64.0.7":        {coreSwitch},
 		"%_c":               {drill},
 		"drill":             {drill},
 		"nothing":           {},

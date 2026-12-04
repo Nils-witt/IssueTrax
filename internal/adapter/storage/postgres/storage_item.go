@@ -177,6 +177,18 @@ func storePayload(ctx context.Context, q *sqlc.Queries, m domain.Module) error {
 		})
 	case m.NetworkInterface != nil:
 		return storeInterface(ctx, q, id, *m.NetworkInterface)
+	case m.Tailscale != nil:
+		t := m.Tailscale
+
+		var ip *netip.Addr
+		if t.IP.IsValid() {
+			ip = &t.IP
+		}
+
+		return q.UpsertTailscaleModule(ctx, sqlc.UpsertTailscaleModuleParams{
+			ModuleID: id, ControlServer: t.ControlServer, Ip: ip, Version: t.Version, ExitNode: t.ExitNode,
+			Routes: append([]netip.Prefix{}, t.Routes...),
+		})
 	}
 
 	return fmt.Errorf("module %s has no payload", m.ID)
@@ -519,6 +531,21 @@ func loadPayloads(ctx context.Context, q *sqlc.Queries, ids []uuid.UUID) (map[uu
 	ifaces, err := q.ListNetworkInterfaceModules(ctx, ids)
 	if err := collectPayloads(out, "network interface", ifaces, err, func(n sqlc.ModuleNetworkInterface) (uuid.UUID, domain.Module) {
 		return n.ModuleID, domain.Module{NetworkInterface: new(toNetworkInterface(n))}
+	}); err != nil {
+		return nil, err
+	}
+
+	nodes, err := q.ListTailscaleModules(ctx, ids)
+	if err := collectPayloads(out, "tailscale", nodes, err, func(t sqlc.ModuleTailscale) (uuid.UUID, domain.Module) {
+		node := domain.Tailscale{
+			ControlServer: t.ControlServer, Version: t.Version, ExitNode: t.ExitNode, Routes: append([]netip.Prefix{}, t.Routes...),
+		}
+
+		if t.Ip != nil {
+			node.IP = *t.Ip
+		}
+
+		return t.ModuleID, domain.Module{Tailscale: &node}
 	}); err != nil {
 		return nil, err
 	}

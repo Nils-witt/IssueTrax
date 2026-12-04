@@ -359,12 +359,12 @@ export interface NetworkInterfaceInput {
   ipv6: IPConfigInput<IPv6Mode>;
 }
 
-/** Module kinds in display order; all but network interfaces occur at most once per item. */
-export const moduleKinds = ['hardware', 'network_host', 'purchase', 'sim_card', 'wwan', 'operating_system', 'sip_client', 'bluetooth', 'network_interface'] as const;
+/** Module kinds in display order; all but network interfaces and Tailscale nodes occur at most once per item. */
+export const moduleKinds = ['hardware', 'network_host', 'purchase', 'sim_card', 'wwan', 'operating_system', 'sip_client', 'bluetooth', 'network_interface', 'tailscale'] as const;
 export type ModuleKind = (typeof moduleKinds)[number];
 
-/** Only network interfaces may occur several times (and be primary). */
-export const isMultiModule = (kind: ModuleKind) => kind === 'network_interface';
+/** Only network interfaces and Tailscale nodes may occur several times (and be primary). */
+export const isMultiModule = (kind: ModuleKind) => kind === 'network_interface' || kind === 'tailscale';
 
 /** A module new items of a type start with, count times (always 1 for single modules). */
 export interface ModuleDefault {
@@ -530,6 +530,15 @@ export interface Bluetooth {
   version: string;
 }
 
+/** A tailnet membership; every field may be empty. An empty control server means Tailscale's own; routes are CIDRs without host bits. */
+export interface Tailscale {
+  controlServer: string;
+  ip: string;
+  version: string;
+  exitNode: boolean;
+  routes: string[];
+}
+
 /** One module instance; exactly the payload matching kind is set. */
 export interface Module {
   id: string;
@@ -544,6 +553,7 @@ export interface Module {
   sipClient?: SIPClient;
   bluetooth?: Bluetooth;
   networkInterface?: NetworkInterface;
+  tailscale?: Tailscale;
 }
 
 /** A module as sent: id keeps an existing instance, leave it out for a new one. */
@@ -560,6 +570,7 @@ export interface ModuleInput {
   sipClient?: SIPClient;
   bluetooth?: Bluetooth;
   networkInterface?: NetworkInterfaceInput;
+  tailscale?: Tailscale;
 }
 
 /** Any JSON value. */

@@ -315,11 +315,12 @@ function StorageLink({ id, onSelect }: { id: string; onSelect: (id: string) => v
   );
 }
 
-/** A module's heading: its kind, plus the interface name for network interfaces. */
+/** A module's heading: its kind, plus the interface name for network interfaces or the address for Tailscale nodes. */
 function moduleTitle(t: T, m: Module): string {
   const kind = t(`modules.kinds.${m.kind}` as 'modules.kinds.hardware');
+  const instance = m.networkInterface?.name || m.tailscale?.ip;
 
-  return m.networkInterface?.name ? `${kind} · ${m.networkInterface.name}` : kind;
+  return instance ? `${kind} · ${instance}` : kind;
 }
 
 function ModuleView({ module: m, action }: { module: Module; action?: ReactNode }) {
@@ -468,6 +469,22 @@ function moduleFields(t: T, m: Module): ReactNode {
         <Field label={t('modules.taggedVlans')}>{n.taggedVlans.join(', ')}</Field>
         <Field label={t('modules.ipv4Mode')}>{ipText(t, n.ipv4)}</Field>
         <Field label={t('modules.ipv6Mode')}>{ipText(t, n.ipv6)}</Field>
+      </>
+    );
+  }
+
+  if (m.tailscale) {
+    const s = m.tailscale;
+
+    return (
+      <>
+        <Field label={t('modules.tailscaleControlServer')}>
+          {s.controlServer ? <code>{s.controlServer}</code> : t('modules.tailscaleControlServerDefault')}
+        </Field>
+        <Field label={t('modules.tailscaleIp')}>{s.ip && <code>{s.ip}</code>}</Field>
+        <Field label={t('modules.tailscaleVersion')}>{s.version}</Field>
+        <Field label={t('modules.tailscaleExitNode')}>{s.exitNode ? t('storageItems.yes') : t('storageItems.no')}</Field>
+        <Field label={t('modules.tailscaleRoutes')}>{s.routes.length > 0 && <code>{s.routes.join(', ')}</code>}</Field>
       </>
     );
   }
