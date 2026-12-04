@@ -3,6 +3,7 @@
 #
 #   PostgreSQL for IssueTrax    localhost:55432
 #   Authentik (OIDC provider)   http://localhost:9000  (admin: akadmin / admin, user: ada / ada)
+#   Mailpit (catches all email) SMTP localhost:1025, inbox http://localhost:8025
 #
 # The Authentik application "issuetrax" is provisioned by
 # authentik/blueprints/issuetrax.yaml on first start.
@@ -69,6 +70,12 @@ services:
     depends_on:
       authentik-db:
         condition: service_healthy
+
+  mailpit:
+    image: axllent/mailpit:v1.29
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
 
 volumes:
   postgres-data:

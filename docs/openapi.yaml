@@ -183,6 +183,11 @@ tags:
       creator — when its status changes or someone comments. Nobody is
       notified about their own changes. Messages are encrypted JSON
       (`PushMessage`) for the app's service worker.
+  - name: email
+    description: |
+      Notification emails, sent for the same events as push notifications
+      when the server has an SMTP server configured. Every person gets them
+      unless they turn them off; service accounts never do.
 
 paths:
   /auth/login:
@@ -391,6 +396,42 @@ paths:
           schema: { type: string, format: uri }
       responses:
         "204": { description: Unsubscribed (or was not subscribed). }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/SessionRequired" }
+        "422": { $ref: "#/components/responses/Validation" }
+
+  /api/me/email-notifications:
+    get:
+      tags: [email]
+      summary: The caller's notification email settings
+      responses:
+        "200":
+          description: Settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailSettings" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/SessionRequired" }
+    put:
+      tags: [email]
+      summary: Turn notification emails on or off
+      description: The choice is kept even while the server cannot send email (`available` is false).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "200":
+          description: Updated settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailSettings" }
+        "400": { $ref: "#/components/responses/InvalidJSON" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/SessionRequired" }
         "422": { $ref: "#/components/responses/Validation" }
@@ -2029,6 +2070,16 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    EmailSettings:
+      type: object
+      required: [available, enabled]
+      properties:
+        available:
+          type: boolean
+          description: Whether the server can send email (an SMTP server is configured).
+        enabled:
+          type: boolean
+          description: Whether the caller wants notification emails.
     PushSettings:
       type: object
       required: [enabled]

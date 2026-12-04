@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -76,5 +77,33 @@ func TestQueue_DropsWhenFull(t *testing.T) {
 
 	if len(delivered) != 1 || delivered[0] != 1 {
 		t.Fatalf("delivered = %v, want [1]", delivered)
+	}
+}
+
+func TestAll_DeliversThroughEach(t *testing.T) {
+	t.Parallel()
+
+	var got []string
+
+	record := func(name string, err error) notifyqueue.Deliverer {
+		return deliverFunc(func(context.Context, domain.IssueNotification) error {
+			got = append(got, name)
+			return err
+		})
+	}
+
+	boom := errors.New("boom")
+	all := notifyqueue.All{record("push", boom), record("email", nil)}
+
+	if err := all.Deliver(t.Context(), domain.IssueNotification{}); !errors.Is(err, boom) {
+		t.Fatalf("Deliver() = %v, want %v", err, boom)
+	}
+
+	if !slices.Equal(got, []string{"push", "email"}) {
+		t.Fatalf("delivered through %v, want push then email", got)
+	}
+
+	if err := (notifyqueue.All{record("email", nil)}).Deliver(t.Context(), domain.IssueNotification{}); err != nil {
+		t.Fatalf("Deliver() = %v", err)
 	}
 }

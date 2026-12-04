@@ -33,6 +33,13 @@ export interface Me extends User {
 }
 
 /** GET /api/push: whether the server sends Web Push notifications. */
+/** The caller's notification email settings (GET /api/me/email-notifications). */
+export interface EmailSettings {
+  /** False when the server has no SMTP server configured. */
+  available: boolean;
+  enabled: boolean;
+}
+
 export interface PushSettings {
   enabled: boolean;
   /** VAPID key for PushManager.subscribe (base64url); set when enabled. */

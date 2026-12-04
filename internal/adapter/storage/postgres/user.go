@@ -25,14 +25,15 @@ func NewUserRepository(db *DB) *UserRepository { return &UserRepository{db: db} 
 // Create inserts user.
 func (r *UserRepository) Create(ctx context.Context, u domain.User) error {
 	err := r.db.queries(ctx).CreateUser(ctx, sqlc.CreateUserParams{
-		ID:          uuid.UUID(u.ID),
-		Issuer:      u.Issuer,
-		Subject:     u.Subject,
-		Email:       u.Email,
-		DisplayName: u.DisplayName,
-		IsAdmin:     u.Admin,
-		CreatedAt:   u.CreatedAt,
-		LastLoginAt: u.LastLoginAt,
+		ID:                 uuid.UUID(u.ID),
+		Issuer:             u.Issuer,
+		Subject:            u.Subject,
+		Email:              u.Email,
+		DisplayName:        u.DisplayName,
+		IsAdmin:            u.Admin,
+		EmailNotifications: u.EmailNotifications,
+		CreatedAt:          u.CreatedAt,
+		LastLoginAt:        u.LastLoginAt,
 	})
 	if isUniqueViolation(err, "users_identity_key") {
 		return domain.ErrUserIdentityTaken
@@ -46,6 +47,7 @@ func (r *UserRepository) Create(ctx context.Context, u domain.User) error {
 }
 
 // Update stores the profile fields, admin flag and login time of user.
+// EmailNotifications is left alone (SetEmailNotifications).
 func (r *UserRepository) Update(ctx context.Context, u domain.User) error {
 	n, err := r.db.queries(ctx).UpdateUser(ctx, sqlc.UpdateUserParams{
 		ID:          uuid.UUID(u.ID),
@@ -56,6 +58,22 @@ func (r *UserRepository) Update(ctx context.Context, u domain.User) error {
 	})
 	if err != nil {
 		return fmt.Errorf("update user: %w", err)
+	}
+
+	if n == 0 {
+		return domain.ErrUserNotFound
+	}
+
+	return nil
+}
+
+// SetEmailNotifications stores whether the user with id wants emails.
+func (r *UserRepository) SetEmailNotifications(ctx context.Context, id domain.UserID, on bool) error {
+	n, err := r.db.queries(ctx).SetUserEmailNotifications(ctx, sqlc.SetUserEmailNotificationsParams{
+		ID: uuid.UUID(id), EmailNotifications: on,
+	})
+	if err != nil {
+		return fmt.Errorf("update user email notifications: %w", err)
 	}
 
 	if n == 0 {
@@ -127,14 +145,15 @@ func oneUser(row sqlc.User, err error) (domain.User, error) {
 
 func toUser(row sqlc.User) domain.User {
 	return domain.User{
-		ID:          domain.UserID(row.ID),
-		Issuer:      row.Issuer,
-		Subject:     row.Subject,
-		Email:       row.Email,
-		DisplayName: row.DisplayName,
-		Admin:       row.IsAdmin,
-		CreatedAt:   row.CreatedAt.UTC(),
-		LastLoginAt: row.LastLoginAt.UTC(),
+		ID:                 domain.UserID(row.ID),
+		Issuer:             row.Issuer,
+		Subject:            row.Subject,
+		Email:              row.Email,
+		DisplayName:        row.DisplayName,
+		Admin:              row.IsAdmin,
+		EmailNotifications: row.EmailNotifications,
+		CreatedAt:          row.CreatedAt.UTC(),
+		LastLoginAt:        row.LastLoginAt.UTC(),
 	}
 }
 

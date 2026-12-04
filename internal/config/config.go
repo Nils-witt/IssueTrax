@@ -55,6 +55,16 @@ type Config struct {
 	// VAPIDSubject is the mailto: or https: contact push services see;
 	// it defaults to PublicURL.
 	VAPIDSubject string
+	// SMTPURL is the SMTP server notification emails are sent through
+	// (secret: it may hold a password), e.g.
+	// smtp://user:password@mail.example.com:587. Empty disables email
+	// notifications.
+	SMTPURL string
+	// MailFrom is the sender of notification emails, e.g.
+	// "IssueTrax <trax@example.com>"; required with SMTPURL.
+	MailFrom string
+	// MailLanguage is the language of notification emails: en or de.
+	MailLanguage string
 	// Dev relaxes cookie security for http://localhost development.
 	Dev bool
 }
@@ -88,6 +98,10 @@ func Load(args []string) (Config, error) {
 		"prefix of proposed asset tags when no item type sets one (env ISSUETRAX_ASSET_TAG_PREFIX)")
 	vapidSubject := fs.String("vapid-subject", os.Getenv("ISSUETRAX_VAPID_SUBJECT"),
 		"mailto: or https: contact for Web Push services, defaults to the public URL (env ISSUETRAX_VAPID_SUBJECT)")
+	mailFrom := fs.String("mail-from", os.Getenv("ISSUETRAX_MAIL_FROM"),
+		`sender of notification emails, e.g. "IssueTrax <trax@example.com>" (env ISSUETRAX_MAIL_FROM)`)
+	mailLanguage := fs.String("mail-language", envOrDefault("ISSUETRAX_MAIL_LANGUAGE", "en"),
+		"language of notification emails: en or de (env ISSUETRAX_MAIL_LANGUAGE)")
 	dev := fs.String("dev", envOrDefault("ISSUETRAX_DEV", "false"), "development mode: cookies without Secure for http://localhost (env ISSUETRAX_DEV)")
 
 	if err := fs.Parse(args); err != nil {
@@ -102,6 +116,8 @@ func Load(args []string) (Config, error) {
 		OIDCAdminGroup: strings.TrimSpace(*adminGroup),
 		AssetTagPrefix: strings.TrimSpace(*tagPrefix),
 		VAPIDSubject:   strings.TrimSpace(*vapidSubject),
+		MailFrom:       strings.TrimSpace(*mailFrom),
+		MailLanguage:   strings.TrimSpace(*mailLanguage),
 	}
 
 	var errs []error
@@ -145,6 +161,7 @@ func Load(args []string) (Config, error) {
 
 	errs = append(errs, cfg.validateAuth()...)
 	errs = append(errs, cfg.loadVAPID()...)
+	errs = append(errs, cfg.loadMail()...)
 
 	if cfg.Addr == "" {
 		errs = append(errs, errors.New("addr must not be empty"))
@@ -230,6 +247,31 @@ func (c *Config) loadVAPID() []error {
 	}
 
 	return nil
+}
+
+// mailLanguages are the languages notification emails can be written in.
+var mailLanguages = []string{"en", "de"}
+
+// loadMail reads the SMTP server and checks the mail settings.
+func (c *Config) loadMail() []error {
+	var errs []error
+
+	if !slices.Contains(mailLanguages, c.MailLanguage) {
+		errs = append(errs, fmt.Errorf("invalid mail-language %q: want one of %s", c.MailLanguage, strings.Join(mailLanguages, ", ")))
+	}
+
+	smtpURL, err := secret("ISSUETRAX_SMTP_URL")
+	if err != nil {
+		return append(errs, err)
+	}
+
+	c.SMTPURL = smtpURL
+
+	if smtpURL != "" && c.MailFrom == "" {
+		errs = append(errs, errors.New("ISSUETRAX_MAIL_FROM is required when ISSUETRAX_SMTP_URL is set"))
+	}
+
+	return errs
 }
 
 // parseRetentionDays parses a whole number of days (0 keeps entries forever).

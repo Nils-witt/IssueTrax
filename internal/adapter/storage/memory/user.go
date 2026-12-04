@@ -41,11 +41,29 @@ func (r *UserRepository) Update(_ context.Context, user domain.User) error {
 	r.s.mu.Lock()
 	defer r.s.mu.Unlock()
 
-	if _, ok := r.s.data.users[user.ID]; !ok {
+	old, ok := r.s.data.users[user.ID]
+	if !ok {
 		return domain.ErrUserNotFound
 	}
 
+	user.EmailNotifications = old.EmailNotifications
 	r.s.data.users[user.ID] = user
+
+	return nil
+}
+
+// SetEmailNotifications stores whether the user with id wants emails.
+func (r *UserRepository) SetEmailNotifications(_ context.Context, id domain.UserID, on bool) error {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+
+	u, ok := r.s.data.users[id]
+	if !ok {
+		return domain.ErrUserNotFound
+	}
+
+	u.EmailNotifications = on
+	r.s.data.users[id] = u
 
 	return nil
 }

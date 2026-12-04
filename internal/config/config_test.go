@@ -127,6 +127,35 @@ func TestLoad_VAPID(t *testing.T) {
 	}
 }
 
+func TestLoad_Mail(t *testing.T) {
+	setValidEnv(t)
+
+	cfg, err := config.Load(nil)
+	if err != nil || cfg.SMTPURL != "" || cfg.MailFrom != "" || cfg.MailLanguage != "en" {
+		t.Fatalf("Load() without SMTP = %+v, %v", cfg, err)
+	}
+
+	t.Setenv("ISSUETRAX_SMTP_URL", "smtps://mail.example")
+
+	if _, err := config.Load(nil); err == nil || !strings.Contains(err.Error(), "ISSUETRAX_MAIL_FROM") {
+		t.Fatalf("Load() without sender = %v, want sender error", err)
+	}
+
+	t.Setenv("ISSUETRAX_MAIL_FROM", " IssueTrax <trax@example.com> ")
+	t.Setenv("ISSUETRAX_MAIL_LANGUAGE", "de")
+
+	cfg, err = config.Load(nil)
+	if err != nil || cfg.SMTPURL != "smtps://mail.example" || cfg.MailFrom != "IssueTrax <trax@example.com>" || cfg.MailLanguage != "de" {
+		t.Fatalf("Load() with SMTP = %+v, %v", cfg, err)
+	}
+
+	t.Setenv("ISSUETRAX_MAIL_LANGUAGE", "fr")
+
+	if _, err := config.Load(nil); err == nil || !strings.Contains(err.Error(), "mail-language") {
+		t.Fatalf("Load() with language fr = %v, want language error", err)
+	}
+}
+
 func TestLoad_FlagsOverrideEnv(t *testing.T) {
 	setValidEnv(t)
 	t.Setenv("ISSUETRAX_ADDR", ":1")

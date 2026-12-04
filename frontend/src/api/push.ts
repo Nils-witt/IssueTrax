@@ -32,6 +32,14 @@ async function currentSubscription(): Promise<PushSubscription | null> {
   return reg.pushManager.getSubscription();
 }
 
+/** Thrown when the browser offers the Push API but has no working push service. */
+export class PushServiceUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super('push service not available in this browser', { cause });
+    this.name = 'PushServiceUnavailableError';
+  }
+}
+
 /** The push state of this browser, as shown by the notifications toggle. */
 export type PushState = 'unavailable' | 'blocked' | 'off' | 'on';
 
@@ -94,7 +102,14 @@ async function subscribe(publicKey: string): Promise<void> {
     sub = null;
   }
 
-  sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
+  sub ??= await reg.pushManager
+    .subscribe({ userVisibleOnly: true, applicationServerKey: publicKey })
+    .catch((err: unknown) => {
+      // The browser has no push service to register with: Chromium builds
+      // without Google API keys cannot reach Firebase Cloud Messaging.
+      if (err instanceof DOMException && err.name === 'AbortError') throw new PushServiceUnavailableError(err);
+      throw err;
+    });
   await request<null>('POST', '/api/push/subscriptions', sub.toJSON());
 }
 

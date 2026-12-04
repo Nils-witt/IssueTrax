@@ -80,6 +80,7 @@ var contract = []struct {
 	{name: "Users/list and get many", run: testUsersListAndGetMany},
 	{name: "Users/identity is unique", run: testUsersIdentityIsUnique},
 	{name: "Users/list by issuer", run: testUsersListByIssuer},
+	{name: "Users/email notifications", run: testUsersEmailNotifications},
 	{name: "Sessions/lifecycle", run: testSessionsLifecycle},
 	{name: "APIKeys/lifecycle", run: testAPIKeysLifecycle},
 	{name: "APIKeys/list by user", run: testAPIKeysListByUser},
@@ -142,7 +143,7 @@ func user(t *testing.T, r service.Repositories, name string) domain.User {
 
 	u := domain.User{
 		ID: domain.UserID(newID()), Issuer: "https://idp", Subject: "sub-" + name,
-		Email: name + "@example.com", DisplayName: name, CreatedAt: now, LastLoginAt: now,
+		Email: name + "@example.com", DisplayName: name, EmailNotifications: true, CreatedAt: now, LastLoginAt: now,
 	}
 	must(t, r.Users.Create(t.Context(), u))
 

@@ -32,9 +32,12 @@ type User struct {
 	DisplayName string
 	// Admin is true for people in the configured identity provider admin
 	// group as of their latest sign-in. Admins may read the audit log.
-	Admin       bool
-	CreatedAt   time.Time
-	LastLoginAt time.Time
+	Admin bool
+	// EmailNotifications is the user's choice to be told about their
+	// issues by email (on for new users).
+	EmailNotifications bool
+	CreatedAt          time.Time
+	LastLoginAt        time.Time
 }
 
 // NewUser builds a User from a freshly authenticated identity.
@@ -53,7 +56,7 @@ func NewUser(id UserID, ident Identity, now time.Time) (User, error) {
 		return User{}, err
 	}
 
-	u := User{ID: id, Issuer: ident.Issuer, Subject: ident.Subject, CreatedAt: now}
+	u := User{ID: id, Issuer: ident.Issuer, Subject: ident.Subject, EmailNotifications: true, CreatedAt: now}
 	u.RecordLogin(ident, now)
 
 	return u, nil
@@ -74,4 +77,10 @@ func (u *User) RecordLogin(ident Identity, now time.Time) {
 	}
 
 	u.LastLoginAt = now
+}
+
+// WantsEmail reports whether u is to be sent notification emails: a person
+// (not a service account) with an email address who has not turned them off.
+func (u User) WantsEmail() bool {
+	return u.EmailNotifications && u.Email != "" && !u.IsServiceAccount()
 }

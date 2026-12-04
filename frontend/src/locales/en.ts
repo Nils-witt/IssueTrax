@@ -229,10 +229,14 @@ export const en = {
     unarchive: 'Unarchive',
   },
   notifications: {
-    enable: 'Turn on notifications',
-    disable: 'Turn off notifications',
+    menu: 'Notifications',
+    browser: 'Browser notifications',
+    email: 'Email notifications',
+    emailTo: 'Sent to {{email}}',
+    emailFailed: 'Could not change email notifications.',
     blocked: 'Notifications are blocked for this site in your browser settings.',
     failed: 'Could not change notifications.',
+    noPushService: 'This browser has no push service, so it cannot receive notifications (e.g. Chromium builds without Google services). Try Chrome, Edge or Firefox.',
     // Texts of push notifications; the notification's title is "<key>: <issue title>".
     assigned: 'Assigned to you by {{actor}}.',
     status: 'Status set to {{status}} by {{actor}}.',

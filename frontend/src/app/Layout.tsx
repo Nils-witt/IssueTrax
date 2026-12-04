@@ -85,7 +85,7 @@ export function Layout() {
           </Box>
           {me.data && (
             <>
-              <NotificationToggle />
+              <NotificationToggle email={me.data.email} />
               <Box sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center', gap: 2 }}>
                 <Typography variant="body2" title={me.data.email} noWrap>
                   {me.data.displayName}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"strconv"
 
 	"nilswitt.dev/issuetrax/internal/core/domain"
@@ -73,9 +72,14 @@ func (s *PushService) Deliver(ctx context.Context, n domain.IssueNotification) e
 		return nil
 	}
 
-	recipients, err := s.withAccess(ctx, n.Recipients, n.Project)
-	if err != nil || len(recipients) == 0 {
+	users, err := usersWithAccess(ctx, s.repos, n.Recipients, n.Project)
+	if err != nil || len(users) == 0 {
 		return err
+	}
+
+	recipients := make([]domain.UserID, 0, len(users))
+	for _, u := range users {
+		recipients = append(recipients, u.ID)
 	}
 
 	subs, err := s.repos.PushSubscriptions.ListByUsers(ctx, recipients)
@@ -110,35 +114,6 @@ func (s *PushService) Deliver(ctx context.Context, n domain.IssueNotification) e
 	return errors.Join(errs...)
 }
 
-// withAccess returns the users among ids who may see project: admins and
-// people with a role there. Unknown users are dropped.
-func (s *PushService) withAccess(ctx context.Context, ids []domain.UserID, project domain.ProjectKey) ([]domain.UserID, error) {
-	users, err := s.repos.Users.GetMany(ctx, ids)
-	if err != nil {
-		return nil, fmt.Errorf("get notification recipients: %w", err)
-	}
-
-	allowed := make([]domain.UserID, 0, len(users))
-
-	for _, u := range users {
-		if u.Admin {
-			allowed = append(allowed, u.ID)
-			continue
-		}
-
-		roles, err := s.repos.ProjectMembers.EffectiveRoles(ctx, u.ID)
-		if err != nil {
-			return nil, fmt.Errorf("get project roles of %s: %w", u.ID, err)
-		}
-
-		if roles[project].ValidMemberRole() {
-			allowed = append(allowed, u.ID)
-		}
-	}
-
-	return allowed, nil
-}
-
 // pushPayload is the JSON the service worker turns into a notification.
 // It carries data, not text, so the worker can word it in the browser's
 // language.
@@ -168,7 +143,7 @@ func (s *PushService) payload(ctx context.Context, n domain.IssueNotification) (
 		Actor:   actor.DisplayName,
 		Status:  n.Status,
 		Excerpt: n.Excerpt,
-		URL:     "/p/" + url.PathEscape(string(n.Project)) + "/issues/" + number,
+		URL:     issuePath(n.Project, n.Issue),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("encode push payload: %w", err)

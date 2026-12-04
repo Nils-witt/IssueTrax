@@ -13,19 +13,20 @@ import (
 )
 
 const createUser = `-- name: CreateUser :exec
-INSERT INTO users (id, issuer, subject, email, display_name, is_admin, created_at, last_login_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO users (id, issuer, subject, email, display_name, is_admin, email_notifications, created_at, last_login_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type CreateUserParams struct {
-	ID          uuid.UUID
-	Issuer      string
-	Subject     string
-	Email       string
-	DisplayName string
-	IsAdmin     bool
-	CreatedAt   time.Time
-	LastLoginAt time.Time
+	ID                 uuid.UUID
+	Issuer             string
+	Subject            string
+	Email              string
+	DisplayName        string
+	IsAdmin            bool
+	EmailNotifications bool
+	CreatedAt          time.Time
+	LastLoginAt        time.Time
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) error {
@@ -36,6 +37,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) error {
 		arg.Email,
 		arg.DisplayName,
 		arg.IsAdmin,
+		arg.EmailNotifications,
 		arg.CreatedAt,
 		arg.LastLoginAt,
 	)
@@ -43,7 +45,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) error {
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, issuer, subject, email, display_name, created_at, last_login_at, is_admin FROM users WHERE id = $1
+SELECT id, issuer, subject, email, display_name, created_at, last_login_at, is_admin, email_notifications FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (User, error) {
@@ -58,12 +60,13 @@ func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.CreatedAt,
 		&i.LastLoginAt,
 		&i.IsAdmin,
+		&i.EmailNotifications,
 	)
 	return i, err
 }
 
 const getUserByIdentity = `-- name: GetUserByIdentity :one
-SELECT id, issuer, subject, email, display_name, created_at, last_login_at, is_admin
+SELECT id, issuer, subject, email, display_name, created_at, last_login_at, is_admin, email_notifications
 FROM users
 WHERE issuer = $1 AND subject = $2
 `
@@ -85,12 +88,13 @@ func (q *Queries) GetUserByIdentity(ctx context.Context, arg GetUserByIdentityPa
 		&i.CreatedAt,
 		&i.LastLoginAt,
 		&i.IsAdmin,
+		&i.EmailNotifications,
 	)
 	return i, err
 }
 
 const getUsers = `-- name: GetUsers :many
-SELECT id, issuer, subject, email, display_name, created_at, last_login_at, is_admin FROM users WHERE id = ANY ($1::uuid[])
+SELECT id, issuer, subject, email, display_name, created_at, last_login_at, is_admin, email_notifications FROM users WHERE id = ANY ($1::uuid[])
 `
 
 func (q *Queries) GetUsers(ctx context.Context, ids []uuid.UUID) ([]User, error) {
@@ -111,6 +115,7 @@ func (q *Queries) GetUsers(ctx context.Context, ids []uuid.UUID) ([]User, error)
 			&i.CreatedAt,
 			&i.LastLoginAt,
 			&i.IsAdmin,
+			&i.EmailNotifications,
 		); err != nil {
 			return nil, err
 		}
@@ -123,7 +128,7 @@ func (q *Queries) GetUsers(ctx context.Context, ids []uuid.UUID) ([]User, error)
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, issuer, subject, email, display_name, created_at, last_login_at, is_admin
+SELECT id, issuer, subject, email, display_name, created_at, last_login_at, is_admin, email_notifications
 FROM users
 ORDER BY lower(display_name), id
 `
@@ -146,6 +151,7 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 			&i.CreatedAt,
 			&i.LastLoginAt,
 			&i.IsAdmin,
+			&i.EmailNotifications,
 		); err != nil {
 			return nil, err
 		}
@@ -158,7 +164,7 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 }
 
 const listUsersByIssuer = `-- name: ListUsersByIssuer :many
-SELECT id, issuer, subject, email, display_name, created_at, last_login_at, is_admin
+SELECT id, issuer, subject, email, display_name, created_at, last_login_at, is_admin, email_notifications
 FROM users
 WHERE issuer = $1
 ORDER BY lower(display_name), id
@@ -182,6 +188,7 @@ func (q *Queries) ListUsersByIssuer(ctx context.Context, issuer string) ([]User,
 			&i.CreatedAt,
 			&i.LastLoginAt,
 			&i.IsAdmin,
+			&i.EmailNotifications,
 		); err != nil {
 			return nil, err
 		}
@@ -191,6 +198,23 @@ func (q *Queries) ListUsersByIssuer(ctx context.Context, issuer string) ([]User,
 		return nil, err
 	}
 	return items, nil
+}
+
+const setUserEmailNotifications = `-- name: SetUserEmailNotifications :execrows
+UPDATE users SET email_notifications = $1 WHERE id = $2
+`
+
+type SetUserEmailNotificationsParams struct {
+	EmailNotifications bool
+	ID                 uuid.UUID
+}
+
+func (q *Queries) SetUserEmailNotifications(ctx context.Context, arg SetUserEmailNotificationsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setUserEmailNotifications, arg.EmailNotifications, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateUser = `-- name: UpdateUser :execrows

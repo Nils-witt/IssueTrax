@@ -403,12 +403,13 @@ type Tag struct {
 }
 
 type User struct {
-	ID          uuid.UUID
-	Issuer      string
-	Subject     string
-	Email       string
-	DisplayName string
-	CreatedAt   time.Time
-	LastLoginAt time.Time
-	IsAdmin     bool
+	ID                 uuid.UUID
+	Issuer             string
+	Subject            string
+	Email              string
+	DisplayName        string
+	CreatedAt          time.Time
+	LastLoginAt        time.Time
+	IsAdmin            bool
+	EmailNotifications bool
 }

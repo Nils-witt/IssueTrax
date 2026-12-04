@@ -36,6 +36,7 @@ func testUsersCreateGetAndUpdate(t *testing.T, newRepos NewRepositories) {
 
 	ada.ID = domain.UserID(newID())
 	wantErr(t, r.Users.Update(t.Context(), ada), domain.ErrUserNotFound)
+	wantErr(t, r.Users.SetEmailNotifications(t.Context(), ada.ID, false), domain.ErrUserNotFound)
 
 	_, err = r.Users.Get(t.Context(), ada.ID)
 	wantErr(t, err, domain.ErrUserNotFound)
@@ -91,5 +92,39 @@ func testUsersListByIssuer(t *testing.T, newRepos NewRepositories) {
 	list, err = r.Users.ListByIssuer(t.Context(), "https://nobody")
 	if err != nil || list == nil || len(list) != 0 {
 		t.Fatalf("ListByIssuer(unknown) = %#v, %v; want empty", list, err)
+	}
+}
+
+func testUsersEmailNotifications(t *testing.T, newRepos NewRepositories) {
+	t.Helper()
+
+	r := newRepos(t)
+	ada := user(t, r, "ada")
+
+	if !ada.EmailNotifications {
+		t.Fatal("new user has email notifications off")
+	}
+
+	must(t, r.Users.SetEmailNotifications(t.Context(), ada.ID, false))
+
+	got, err := r.Users.Get(t.Context(), ada.ID)
+	if err != nil || got.EmailNotifications {
+		t.Fatalf("after SetEmailNotifications(false) = %+v, %v", got, err)
+	}
+
+	// A sign-in (Update) keeps the choice, whatever its user value says.
+	ada.DisplayName = "Ada L."
+	must(t, r.Users.Update(t.Context(), ada))
+
+	got, err = r.Users.Get(t.Context(), ada.ID)
+	if err != nil || got.EmailNotifications || got.DisplayName != "Ada L." {
+		t.Fatalf("after Update() = %+v, %v", got, err)
+	}
+
+	must(t, r.Users.SetEmailNotifications(t.Context(), ada.ID, true))
+
+	many, err := r.Users.GetMany(t.Context(), []domain.UserID{ada.ID})
+	if err != nil || len(many) != 1 || !many[0].EmailNotifications {
+		t.Fatalf("GetMany() after SetEmailNotifications(true) = %+v, %v", many, err)
 	}
 }

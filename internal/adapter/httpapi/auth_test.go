@@ -174,6 +174,7 @@ func TestAuth_SecureCookies(t *testing.T) {
 		ServiceAccounts: service.NewBotService(service.Repositories{Tx: store}),
 		Audit:           service.NewAuditService(service.Repositories{Tx: store}, 0),
 		Push:            service.NewPushService(service.Repositories{Tx: store}, nil),
+		Email:           service.NewEmailService(service.Repositories{Tx: store}, nil, service.EmailConfig{}),
 		Changes:         changefeed.New(),
 		Frontend:        fstest.MapFS{"index.html": {Data: []byte("x")}},
 		Logger:          slog.New(slog.DiscardHandler),

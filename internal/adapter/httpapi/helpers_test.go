@@ -126,6 +126,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		ServiceAccounts: service.NewBotService(repos),
 		Audit:           service.NewAuditService(repos, 0),
 		Push:            service.NewPushService(repos, fakePushSender{}),
+		Email:           service.NewEmailService(repos, nil, service.EmailConfig{}),
 		Changes:         changes,
 		Frontend: fstest.MapFS{
 			"index.html":    {Data: []byte("<html>spa</html>")},

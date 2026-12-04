@@ -8,6 +8,7 @@ package notifyqueue
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -16,15 +17,29 @@ import (
 )
 
 // deliverTimeout bounds the delivery of one notification to all its
-// recipients' browsers.
+// recipients' browsers and mailboxes.
 const deliverTimeout = time.Minute
 
 // Compile-time check that Queue satisfies the driven port.
 var _ port.IssueNotifier = (*Queue)(nil)
 
-// Deliverer delivers one notification (port.PushService).
+// Deliverer delivers one notification (port.PushService, port.EmailService).
 type Deliverer interface {
 	Deliver(ctx context.Context, n domain.IssueNotification) error
+}
+
+// All delivers each notification through every one of its Deliverers in
+// turn; one failing does not keep the others from trying.
+type All []Deliverer
+
+// Deliver hands n to each Deliverer and returns their errors joined.
+func (a All) Deliver(ctx context.Context, n domain.IssueNotification) error {
+	errs := make([]error, 0, len(a))
+	for _, d := range a {
+		errs = append(errs, d.Deliver(ctx, n))
+	}
+
+	return errors.Join(errs...)
 }
 
 // Queue buffers notifications for Run. The zero value is not usable; call New.

@@ -1,54 +1,105 @@
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
 import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
-import NotificationsOffIcon from '@mui/icons-material/NotificationsOff';
 import IconButton from '@mui/material/IconButton';
+import ListItemText from '@mui/material/ListItemText';
+import Menu from '@mui/material/Menu';
+import MenuItem from '@mui/material/MenuItem';
+import Switch from '@mui/material/Switch';
 import Tooltip from '@mui/material/Tooltip';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { usePushNotifications } from '../api/push';
+import { useEmailNotifications } from '../api/email';
+import { PushServiceUnavailableError, usePushNotifications } from '../api/push';
 
 /**
- * App bar bell that turns push notifications on or off for this browser.
- * Renders nothing when the browser or the server does not support push.
+ * App bar bell with a menu that turns notifications on or off: push
+ * notifications for this browser and notification emails for the
+ * signed-in person. Each entry shows only when the browser and server
+ * support it; with neither, nothing is rendered.
  */
-export function NotificationToggle() {
+export function NotificationToggle({ email: address }: { email: string }) {
   const { t } = useTranslation();
-  const { state, toggle } = usePushNotifications();
+  const menuId = useId();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const push = usePushNotifications();
+  const email = useEmailNotifications();
 
-  if (state === 'unavailable') return null;
+  const showPush = push.state !== 'unavailable';
+  const showEmail = email.settings.data?.available === true && address !== '';
+  if (!showPush && !showEmail) return null;
 
-  const label =
-    state === 'blocked'
+  const pushOn = push.state === 'on';
+  const emailOn = showEmail && email.settings.data?.enabled === true;
+  const failed = push.toggle.isError || email.toggle.isError;
+
+  const pushHint =
+    push.state === 'blocked'
       ? t('notifications.blocked')
-      : toggle.isError
-        ? t('notifications.failed')
-        : state === 'on'
-          ? t('notifications.disable')
-          : t('notifications.enable');
+      : push.toggle.error instanceof PushServiceUnavailableError
+        ? t('notifications.noPushService')
+        : push.toggle.isError
+          ? t('notifications.failed')
+          : undefined;
 
-  const icon =
-    state === 'on' ? (
-      <NotificationsActiveIcon fontSize="small" />
-    ) : state === 'blocked' ? (
-      <NotificationsOffIcon fontSize="small" />
-    ) : (
-      <NotificationsNoneIcon fontSize="small" />
-    );
+  const emailHint = email.toggle.isError ? t('notifications.emailFailed') : t('notifications.emailTo', { email: address });
 
   return (
-    <Tooltip title={label}>
-      {/* The span keeps the tooltip working while the button is disabled. */}
-      <span>
+    <>
+      <Tooltip title={t('notifications.menu')}>
         <IconButton
           size="small"
-          color={toggle.isError ? 'error' : 'inherit'}
-          aria-label={label}
-          aria-pressed={state === 'on'}
-          disabled={state === 'blocked' || toggle.isPending}
-          onClick={() => toggle.mutate(state !== 'on')}
+          color={failed ? 'error' : 'inherit'}
+          aria-label={t('notifications.menu')}
+          aria-haspopup="true"
+          aria-controls={anchor ? menuId : undefined}
+          aria-expanded={anchor ? true : undefined}
+          onClick={(e) => setAnchor(e.currentTarget)}
         >
-          {icon}
+          {pushOn || emailOn ? <NotificationsActiveIcon fontSize="small" /> : <NotificationsNoneIcon fontSize="small" />}
         </IconButton>
-      </span>
-    </Tooltip>
+      </Tooltip>
+      <Menu
+        id={menuId}
+        anchorEl={anchor}
+        open={anchor !== null}
+        onClose={() => setAnchor(null)}
+        slotProps={{ paper: { sx: { maxWidth: 360 } } }}
+      >
+        {showPush && (
+          <MenuItem
+            role="menuitemcheckbox"
+            aria-checked={pushOn}
+            disabled={push.state === 'blocked' || push.toggle.isPending}
+            onClick={() => push.toggle.mutate(!pushOn)}
+          >
+            <ListItemText
+              primary={t('notifications.browser')}
+              secondary={pushHint}
+              slotProps={{
+                secondary: { color: push.toggle.isError ? 'error' : 'text.secondary', sx: { whiteSpace: 'normal' } },
+              }}
+            />
+            <Switch edge="end" size="small" checked={pushOn} tabIndex={-1} slotProps={{ input: { 'aria-hidden': true } }} />
+          </MenuItem>
+        )}
+        {showEmail && (
+          <MenuItem
+            role="menuitemcheckbox"
+            aria-checked={emailOn}
+            disabled={email.toggle.isPending}
+            onClick={() => email.toggle.mutate(!emailOn)}
+          >
+            <ListItemText
+              primary={t('notifications.email')}
+              secondary={emailHint}
+              slotProps={{
+                secondary: { color: email.toggle.isError ? 'error' : 'text.secondary', sx: { whiteSpace: 'normal' } },
+              }}
+            />
+            <Switch edge="end" size="small" checked={emailOn} tabIndex={-1} slotProps={{ input: { 'aria-hidden': true } }} />
+          </MenuItem>
+        )}
+      </Menu>
+    </>
   );
 }

@@ -21,6 +21,7 @@ import (
 	"nilswitt.dev/issuetrax/internal/adapter/httpapi"
 	"nilswitt.dev/issuetrax/internal/adapter/notifyqueue"
 	"nilswitt.dev/issuetrax/internal/adapter/oidc"
+	"nilswitt.dev/issuetrax/internal/adapter/smtpmail"
 	"nilswitt.dev/issuetrax/internal/adapter/storage/postgres"
 	"nilswitt.dev/issuetrax/internal/adapter/webpush"
 	"nilswitt.dev/issuetrax/internal/config"
@@ -91,6 +92,20 @@ func newPushSender(cfg config.Config) (port.PushSender, error) {
 	return sender, nil
 }
 
+// newMailSender returns the SMTP sender, or nil when email is not configured.
+func newMailSender(cfg config.Config) (port.MailSender, error) {
+	if cfg.SMTPURL == "" {
+		return nil, nil //nolint:nilnil // nil sender means email is disabled
+	}
+
+	sender, err := smtpmail.New(smtpmail.Config{URL: cfg.SMTPURL, From: cfg.MailFrom})
+	if err != nil {
+		return nil, fmt.Errorf("ISSUETRAX_SMTP_URL / ISSUETRAX_MAIL_FROM: %w", err)
+	}
+
+	return sender, nil
+}
+
 // wire builds the application graph: driven adapters -> core services ->
 // driving adapters.
 func wire(ctx context.Context, cfg config.Config, db *postgres.DB, logger *slog.Logger) (http.Handler, background, error) {
@@ -140,7 +155,7 @@ func wire(ctx context.Context, cfg config.Config, db *postgres.DB, logger *slog.
 	tagPrefix := service.WithAssetTagPrefix(cfg.AssetTagPrefix)
 
 	// Issue and comment changes queue notifications for the people
-	// involved; the queue delivers them as Web Push messages.
+	// involved; the queue delivers them as Web Push messages and emails.
 	sender, err := newPushSender(cfg)
 	if err != nil {
 		return nil, background{}, err
@@ -151,6 +166,17 @@ func wire(ctx context.Context, cfg config.Config, db *postgres.DB, logger *slog.
 	}
 
 	push := service.NewPushService(repos, sender)
+
+	mailer, err := newMailSender(cfg)
+	if err != nil {
+		return nil, background{}, err
+	}
+
+	if mailer == nil {
+		logger.InfoContext(ctx, "ISSUETRAX_SMTP_URL is not set; email notifications are disabled")
+	}
+
+	email := service.NewEmailService(repos, mailer, service.EmailConfig{PublicURL: cfg.PublicURL, Language: cfg.MailLanguage})
 	notifications := notifyqueue.New(notificationQueueSize, logger)
 	notifyIssues := service.WithIssueNotifier(notifications)
 
@@ -178,6 +204,7 @@ func wire(ctx context.Context, cfg config.Config, db *postgres.DB, logger *slog.
 		ServiceAccounts: service.NewBotService(repos),
 		Audit:           audit,
 		Push:            push,
+		Email:           email,
 		Changes:         changes,
 		Frontend:        dist,
 		OpenAPISpec:     docs.OpenAPI,
@@ -190,7 +217,9 @@ func wire(ctx context.Context, cfg config.Config, db *postgres.DB, logger *slog.
 		return nil, background{}, fmt.Errorf("build http handler: %w", err)
 	}
 
-	return handler, background{auth: auth, audit: audit, notifications: notifications, push: push}, nil
+	return handler, background{
+		auth: auth, audit: audit, notifications: notifications, deliver: notifyqueue.All{push, email},
+	}, nil
 }
 
 // background holds the work that runs beside the HTTP server: periodic
@@ -199,12 +228,12 @@ type background struct {
 	auth          *service.AuthService
 	audit         *service.AuditService
 	notifications *notifyqueue.Queue
-	push          *service.PushService
+	deliver       notifyqueue.Deliverer
 }
 
 // run delivers notifications and runs the cleanups until ctx is done.
 func (b background) run(ctx context.Context, logger *slog.Logger) {
-	go b.notifications.Run(ctx, b.push)
+	go b.notifications.Run(ctx, b.deliver)
 
 	b.cleanup(ctx, logger)
 }
