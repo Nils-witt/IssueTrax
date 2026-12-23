@@ -11,7 +11,7 @@ name: issuetrax-dev
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: issuetrax
       POSTGRES_PASSWORD: issuetrax
@@ -27,7 +27,7 @@ services:
       retries: 10
 
   authentik-db:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: authentik
       POSTGRES_PASSWORD: authentik
